@@ -237,7 +237,11 @@
           <svg id="icon-print-chev" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
         </button>
         <div id="print-drawer" class="hidden mt-2.5 flex-col gap-2 bg-[#F2ECE2]/75 rounded-2xl p-2.5 border border-[#E2D9CC]/80">
-          <div class="flex flex-col gap-1">
+          <label class="flex items-center gap-2 text-[11px] text-[#6E6358]">
+            <input id="packet-format" type="checkbox" aria-controls="custom-frame-width" />
+            导出花切牌块 · 63 × 88 mm · R3 圆角
+          </label>
+          <div id="custom-frame-width" class="flex flex-col gap-1">
             <div class="flex justify-between text-[11px] text-[#6E6358]">
               <span>画框宽度</span>
               <span id="label-width-mm" class="font-mono-num text-[#2D2621]">100 mm</span>
@@ -792,7 +796,7 @@
       }
 
       // Sample the photo into cols × rows (row 0 = bottom of the picture) and turn each column into line runs
-      function computeStripeColumns(sourceCanvas, cols, rows, contrast, gamma) {
+      function computeStripeColumns(sourceCanvas, cols, rows, contrast, gamma, aspect = 1) {
         const c = document.createElement('canvas');
         c.width = cols;
         c.height = rows;
@@ -801,13 +805,13 @@
         ctx.imageSmoothingQuality = 'high';
         const sw = sourceCanvas.width;
         const sh = sourceCanvas.height;
-        const minDim = Math.min(sw, sh);
-        const sx = (sw - minDim) * 0.5;
-        const sy = (sh - minDim) * 0.5;
-        const sSize = minDim;
+        const cropW = Math.min(sw, sh * aspect);
+        const cropH = cropW / aspect;
+        const sx = (sw - cropW) * 0.5;
+        const sy = (sh - cropH) * 0.5;
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, cols, rows);
-        ctx.drawImage(sourceCanvas, sx, sy, sSize, sSize, 0, 0, cols, rows);
+        ctx.drawImage(sourceCanvas, sx, sy, cropW, cropH, 0, 0, cols, rows);
         const px = ctx.getImageData(0, 0, cols, rows).data;
         const minRun = Math.max(2, Math.round(rows / 75)); // about 1 mm
 
@@ -1101,6 +1105,46 @@
         );
       }
 
+      // A continuous raised rim around the rectangular photo recess.
+      function appendPacketFrame(verts, tris, w, h, side, bottom, top, baseZ, rimZ) {
+        const radius = 3;
+        const steps = 12;
+        const corners = [
+          [radius, radius, side, bottom],
+          [w - radius, radius, w - side, bottom],
+          [w - radius, h - radius, w - side, h - top],
+          [radius, h - radius, side, h - top]
+        ];
+        function vertex(x, y, z) {
+          verts.push(x, y, z);
+          return verts.length / 3 - 1;
+        }
+        const center = vertex(w / 2, h / 2, 0);
+        const floor = [], lip = [], outer = [];
+        corners.forEach(([cx, cy, ix, iy], corner) => {
+          floor.push(vertex(ix, iy, baseZ));
+          lip.push(vertex(ix, iy, rimZ));
+          for (let step = 0; step <= steps; step++) {
+            const angle = Math.PI + (corner + step / steps) * Math.PI / 2;
+            const x = cx + radius * Math.cos(angle);
+            const y = cy + radius * Math.sin(angle);
+            outer.push({ low: vertex(x, y, 0), high: vertex(x, y, rimZ), corner });
+          }
+        });
+        outer.forEach((a, i) => {
+          const b = outer[(i + 1) % outer.length];
+          tris.push(center, b.low, a.low);
+          tris.push(a.low, b.low, b.high, a.low, b.high, a.high);
+          tris.push(a.high, b.high, lip[a.corner]);
+          if (a.corner !== b.corner) tris.push(b.high, lip[b.corner], lip[a.corner]);
+        });
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          tris.push(lip[i], lip[j], floor[j], lip[i], floor[j], floor[i]);
+        }
+        tris.push(floor[0], floor[1], floor[2], floor[0], floor[2], floor[3]);
+      }
+
       // One closed, manifold prism per line run (top, bottom, walls)
       function appendStripePrism(verts, tris, ol, z0, z1) {
         const M = ol.pts.length / 2;
@@ -1139,8 +1183,8 @@
         const frameV = [], frameT = [];
         const stripeV = [], stripeT = [];
 
-        const tileW = opts.widthMm;
-        const tileH = opts.widthMm * 1.19;
+        const tileW = opts.packet ? 63 : opts.widthMm;
+        const tileH = opts.packet ? 88 : tileW * 1.19;
         const sideB = tileW * 0.08;
         const topB = tileW * 0.08;
         const botB = tileW * 0.27;
@@ -1151,11 +1195,15 @@
         const rowStep = 0.25; // mm between width samples along a line
 
         // White backing plate + raised border
-        appendOrientedBox(frameV, frameT, tileW * 0.5, tileH * 0.5, 0, baseZ, tileW, tileH, 0);
-        appendOrientedBox(frameV, frameT, tileW * 0.5, botB * 0.5, baseZ, wallZ, tileW, botB, 0);
-        appendOrientedBox(frameV, frameT, tileW * 0.5, tileH - topB * 0.5, baseZ, wallZ, tileW, topB, 0);
-        appendOrientedBox(frameV, frameT, sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
-        appendOrientedBox(frameV, frameT, tileW - sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
+        if (opts.packet) {
+          appendPacketFrame(frameV, frameT, tileW, tileH, sideB, botB, topB, baseZ, wallZ);
+        } else {
+          appendOrientedBox(frameV, frameT, tileW * 0.5, tileH * 0.5, 0, baseZ, tileW, tileH, 0);
+          appendOrientedBox(frameV, frameT, tileW * 0.5, botB * 0.5, baseZ, wallZ, tileW, botB, 0);
+          appendOrientedBox(frameV, frameT, tileW * 0.5, tileH - topB * 0.5, baseZ, wallZ, tileW, topB, 0);
+          appendOrientedBox(frameV, frameT, sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
+          appendOrientedBox(frameV, frameT, tileW - sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
+        }
 
         // Black vertical lines: constant height, width carries the tone
         const lineModel = computeStripeColumns(
@@ -1163,7 +1211,8 @@
           opts.density,
           Math.max(40, Math.round(innerH / rowStep)),
           opts.contrast,
-          opts.gamma
+          opts.gamma,
+          opts.packet ? innerW / innerH : 1
         );
         const built = buildStripeOutlines(lineModel, {
           cx: sideB + innerW * 0.5,
@@ -1416,6 +1465,12 @@
           chev.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
         });
 
+        document.getElementById('packet-format').addEventListener('change', function (e) {
+          const widthControl = document.getElementById('custom-frame-width');
+          widthControl.classList.toggle('hidden', e.target.checked);
+          widthControl.classList.toggle('flex', !e.target.checked);
+        });
+
         document.getElementById('slider-width-mm').addEventListener('input', function (e) {
           appState.widthMm = Number(e.target.value);
           document.getElementById('label-width-mm').textContent = appState.widthMm + ' mm';
@@ -1446,6 +1501,7 @@
               density: card ? card.density : appState.density,
               gamma: card ? card.gamma : appState.gamma,
               contrast: card ? card.contrast : appState.contrast,
+              packet: document.getElementById('packet-format').checked,
               widthMm: appState.widthMm,
               baseMm: appState.baseMm
             });
