@@ -1,0 +1,7 @@
+numpy>=2
+Pillow>=10
+shapely>=2
+trimesh>=4
+mapbox-earcut>=1
+manifold3d>=3
+opencv-python-headless>=4

@@ -1,0 +1,2858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>条纹照相馆 · StripeFrame</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #EDE5DA;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+      color: #2D2621;
+    }
+    .font-serif-sc { font-family: 'Noto Serif SC', Georgia, serif; }
+    .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; font-variant-numeric: tabular-nums; }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      touch-action: none;
+    }
+    .receipt-card {
+      background: rgba(251, 248, 242, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid #E2D9CC;
+      box-shadow: 0 12px 32px rgba(68, 50, 34, 0.08), 0 2px 6px rgba(68, 50, 34, 0.04);
+    }
+    .receipt-divider {
+      border-top: 1px dashed #DFD5C6;
+    }
+    input[type="range"].warm-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: #E2D9CC;
+      outline: none;
+    }
+    input[type="range"].warm-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #E85D2A;
+      border: 2px solid #FBF8F2;
+      box-shadow: 0 1px 4px rgba(45, 38, 33, 0.28);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].warm-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="text"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #FFF7E6;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 0.09s ease-out;
+    }
+    #drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(251, 248, 242, 0.86);
+      backdrop-filter: blur(8px);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    #drop-overlay.active { display: flex; }
+    .thin-scroll::-webkit-scrollbar { width: 4px; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: #D8CEC0; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Soft Camera Flash Overlay -->
+  <div id="flash-overlay"></div>
+
+  <!-- Full-Page Drag & Drop Upload Overlay -->
+  <div id="drop-overlay">
+    <div class="receipt-card rounded-3xl px-10 py-8 text-center border-2 border-dashed border-[#E85D2A]/60">
+      <div class="text-3xl mb-2">📷</div>
+      <div class="font-serif-sc text-xl text-[#2D2621] font-semibold">松开手，把照片装进拍立得</div>
+      <div class="text-xs text-[#7D7165] mt-1.5">支持 JPG / PNG / WebP，完全在浏览器本地生成</div>
+    </div>
+  </div>
+
+  <!-- Hidden File Input -->
+  <input type="file" id="file-input" accept="image/*" class="hidden" />
+
+  <!-- Top Minimal Bar -->
+  <header class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+    <!-- Brand Badge -->
+    <div class="receipt-card pointer-events-auto rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+      <div class="w-7 h-7 rounded-xl bg-[#E85D2A] flex items-center justify-center shadow-inner shrink-0">
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-[#FBF8F2]"></div>
+      </div>
+      <div>
+        <div class="flex items-baseline gap-1.5">
+          <span class="font-serif-sc font-semibold text-sm tracking-wide text-[#2D2621]">条纹照相馆</span>
+          <span class="font-mono-num text-[11px] text-[#8D8073] hidden sm:inline">StripeFrame</span>
+        </div>
+        <div class="text-[10px] text-[#8D8073] leading-tight hidden md:block">午后书桌 · 3D 立体条纹白框冲印</div>
+      </div>
+    </div>
+
+    <!-- Right Quick Actions -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-upload" type="button" class="receipt-card rounded-2xl px-3.5 py-2 text-xs font-medium text-[#2D2621] hover:border-[#E85D2A]/60 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer">
+        <svg class="w-3.5 h-3.5 text-[#E85D2A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4"/></svg>
+        <span>上传照片</span>
+      </button>
+      <button id="btn-mute" type="button" title="开关拟真音效" class="receipt-card rounded-2xl w-9 h-9 flex items-center justify-center text-[#5E544B] hover:text-[#2D2621] active:scale-95 transition-all cursor-pointer">
+        <svg id="icon-sound-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/></svg>
+        <svg id="icon-sound-off" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- DESK State Bottom Bar -->
+  <div id="desk-hud" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none w-[94vw] max-w-xl">
+    <div id="desk-hint" class="text-[11px] text-[#6E6358] bg-[#FBF8F2]/85 backdrop-blur px-3.5 py-1 rounded-full border border-[#E2D9CC] text-center">
+      点相机正面 <span class="text-[#E85D2A] font-medium">橘色快门</span> 出片打印 · 点机身上传照片 · 点右侧 <span class="text-[#2D2621] font-medium">胡桃木架</span> 里的照片细看
+    </div>
+    <div class="receipt-card pointer-events-auto rounded-2xl px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
+      <span class="text-[11px] text-[#8D8073] pl-1.5 pr-1">样片</span>
+      <button type="button" data-preset="0" class="preset-btn px-2.5 py-1 rounded-xl text-xs transition-all bg-[#2D2621] text-[#FBF8F2] cursor-pointer">午后侧影</button>
+      <button type="button" data-preset="1" class="preset-btn px-2.5 py-1 rounded-xl text-xs transition-all text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer">窗边暖猫</button>
+      <button type="button" data-preset="2" class="preset-btn px-2.5 py-1 rounded-xl text-xs transition-all text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer">月夜山岚</button>
+      <div class="w-px h-4 bg-[#E2D9CC] mx-1 hidden sm:block"></div>
+      <button id="btn-shoot-hud" type="button" class="px-4 py-1.5 rounded-xl text-xs font-medium bg-[#E85D2A] text-[#FBF8F2] hover:bg-[#D54F1E] active:scale-95 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-[#FBF8F2]"></span>
+        <span>咔嚓拍照</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- INSPECT State Right Floating Receipt Panel -->
+  <aside id="inspect-panel" class="fixed right-4 top-20 bottom-4 z-20 w-[292px] sm:w-[312px] pointer-events-none hidden flex-col justify-start">
+    <div class="receipt-card pointer-events-auto rounded-3xl p-4 flex flex-col gap-3 max-h-full overflow-y-auto thin-scroll">
+      <!-- Receipt Header -->
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[10px] font-mono-num uppercase tracking-widest text-[#8D8073]">STRIPEFRAME · NO.<span id="inspect-serial">01</span> <span id="inspect-index" class="ml-1 normal-case tracking-normal text-[#B0A598]"></span></div>
+          <div class="font-serif-sc text-base font-semibold text-[#2D2621]">掌心细看</div>
+        </div>
+        <button id="btn-close-inspect" type="button" class="w-7 h-7 rounded-full hover:bg-[#EFE9DF] flex items-center justify-center text-[#6E6358] transition-colors cursor-pointer" title="返回书桌">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="text-[11px] text-[#7D7165] bg-[#F2ECE2]/85 rounded-xl px-2.5 py-1.5 leading-relaxed">
+        拖动画面翻转细看 · <span class="text-[#2D2621] font-medium">滚轮或触控板左右滑</span>切换木架里的照片（← → 键也可以）
+      </div>
+
+      <!-- Quick Photo Replace / Sample Switch inside Inspect -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-inspect-upload" type="button" class="flex-1 py-1.5 rounded-xl text-[11px] font-medium border border-[#E2D9CC] bg-[#FBF8F2] text-[#2D2621] hover:border-[#E85D2A]/60 transition-all cursor-pointer">
+          换张照片
+        </button>
+        <button type="button" data-inspect-preset="0" class="inspect-preset-btn px-2 py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer">人像</button>
+        <button type="button" data-inspect-preset="1" class="inspect-preset-btn px-2 py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer">暖猫</button>
+        <button type="button" data-inspect-preset="2" class="inspect-preset-btn px-2 py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer">山月</button>
+      </div>
+
+      <div class="receipt-divider"></div>
+
+      <!-- Bottom Margin Caption -->
+      <div class="flex flex-col gap-1">
+        <label class="text-[11px] font-medium text-[#6E6358] flex justify-between">
+          <span>白框底边留白文字</span>
+          <span class="font-mono-num text-[10px] text-[#9A8E82]">实时同步</span>
+        </label>
+        <input id="input-caption" type="text" maxlength="22" placeholder="写下日期、地点或一句话…" class="w-full rounded-xl bg-[#FBF8F2] border border-[#E2D9CC] px-3 py-1.5 text-xs text-[#2D2621] focus:outline-none focus:border-[#E85D2A] transition-colors" />
+      </div>
+
+      <!-- Stripe Density -->
+      <div class="flex flex-col gap-1.5">
+        <div class="text-[11px] font-medium text-[#6E6358] flex justify-between">
+          <span>条纹密度</span>
+          <span id="label-density" class="font-mono-num text-[11px] text-[#2D2621]">标准 · 75 条</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-density="86" class="density-btn py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:border-[#2D2621]/30 transition-all cursor-pointer">细腻</button>
+          <button type="button" data-density="75" class="density-btn py-1.5 rounded-xl text-[11px] border border-[#2D2621] bg-[#2D2621] text-[#FBF8F2] transition-all cursor-pointer">标准</button>
+          <button type="button" data-density="60" class="density-btn py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:border-[#2D2621]/30 transition-all cursor-pointer">复古</button>
+        </div>
+        <div class="text-[10px] text-[#9A8E82] leading-relaxed">竖向条纹，全部同一高度（单层），深浅只靠线宽表现。</div>
+      </div>
+
+      <!-- Line-width curve (gamma) -->
+      <div class="flex flex-col gap-1">
+        <div class="text-[11px] font-medium text-[#6E6358] flex justify-between">
+          <span>线宽曲线</span>
+          <span id="label-gamma" class="font-mono-num text-[11px] text-[#2D2621]">γ 1.8</span>
+        </div>
+        <input id="slider-gamma" type="range" min="1.0" max="2.6" step="0.1" value="1.8" class="warm-slider w-full" />
+      </div>
+
+      <!-- Contrast Slider -->
+      <div class="flex flex-col gap-1">
+        <div class="text-[11px] font-medium text-[#6E6358] flex justify-between">
+          <span>画面对比度</span>
+          <span id="label-contrast" class="font-mono-num text-[11px] text-[#2D2621]">1.30</span>
+        </div>
+        <input id="slider-contrast" type="range" min="0.7" max="2.2" step="0.05" value="1.30" class="warm-slider w-full" />
+      </div>
+
+      <!-- Collapsible Print Params Drawer -->
+      <div class="receipt-divider pt-2">
+        <button id="btn-toggle-print" type="button" class="w-full flex items-center justify-between text-[11px] font-medium text-[#6E6358] hover:text-[#2D2621] transition-colors cursor-pointer">
+          <span>打印参数 (.3MF)</span>
+          <svg id="icon-print-chev" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div id="print-drawer" class="hidden mt-2.5 flex-col gap-2 bg-[#F2ECE2]/75 rounded-2xl p-2.5 border border-[#E2D9CC]/80">
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-[11px] text-[#6E6358]">
+              <span>画框宽度</span>
+              <span id="label-width-mm" class="font-mono-num text-[#2D2621]">100 mm</span>
+            </div>
+            <input id="slider-width-mm" type="range" min="60" max="180" step="10" value="100" class="warm-slider w-full" />
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-[11px] text-[#6E6358]">
+              <span>底板厚度</span>
+              <span id="label-base-mm" class="font-mono-num text-[#2D2621]">1.6 mm</span>
+            </div>
+            <input id="slider-base-mm" type="range" min="1.0" max="3.2" step="0.2" value="1.6" class="warm-slider w-full" />
+          </div>
+          <div class="text-[10px] text-[#8D8073] leading-relaxed">
+            导出白色底板 + 黑色条纹两个实体：条纹为单层 0.16 mm 等高竖线，白框高出两层。可直接拖入 Bambu Studio / PrusaSlicer 多色切片。
+          </div>
+        </div>
+      </div>
+
+      <div class="receipt-divider"></div>
+
+      <!-- Action Buttons -->
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-store-rack" type="button" class="py-2 rounded-2xl text-xs font-medium bg-[#2D2621] text-[#FBF8F2] hover:bg-[#3F3630] active:scale-[0.98] transition-all cursor-pointer">
+          收进木架
+        </button>
+        <button id="btn-next-shot" type="button" class="py-2 rounded-2xl text-xs font-medium border border-[#D8CEC0] bg-[#FBF8F2] text-[#2D2621] hover:bg-[#EFE9DF] active:scale-[0.98] transition-all cursor-pointer">
+          拍下一张
+        </button>
+      </div>
+      <button id="btn-export-3mf" type="button" class="w-full py-2.5 rounded-2xl text-xs font-medium bg-[#E85D2A] text-[#FBF8F2] hover:bg-[#D54F1E] active:scale-[0.98] transition-all shadow-sm cursor-pointer">
+        导出 .3MF 打印文件
+      </button>
+    </div>
+  </aside>
+
+  <!-- Warm Toast Feedback -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 receipt-card rounded-2xl px-4 py-2 text-xs font-medium text-[#2D2621] opacity-0 pointer-events-none transition-all duration-300" style="transform: translate(-50%, -8px);"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+         1. SAFE CANVAS HELPER & PROCEDURAL ARTISTIC PRESET PORTRAITS
+         ========================================================================= */
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      const PRESETS = [
+        { name: '午后侧影', caption: '2026.12 · 午后窗光', draw: drawPortraitSilhouette },
+        { name: '窗边暖猫', caption: '阳光与小猫的午睡', draw: drawCozyCat },
+        { name: '月夜山岚', caption: '山川、薄雾与圆月', draw: drawMountainMoon }
+      ];
+
+      function createPresetCanvas(index) {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        PRESETS[index % PRESETS.length].draw(ctx, 512, 512);
+        return c;
+      }
+
+      function drawPortraitSilhouette(ctx, w, h) {
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, '#FBF9F4');
+        bg.addColorStop(1, '#DDD5C8');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Soft afternoon sun halo
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(w * 0.65, h * 0.35, w * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Classic female profile silhouette
+        ctx.fillStyle = '#171513';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.08, h);
+        ctx.quadraticCurveTo(w * 0.16, h * 0.77, w * 0.34, h * 0.73);
+        ctx.lineTo(w * 0.36, h * 0.59);
+        ctx.quadraticCurveTo(w * 0.22, h * 0.52, w * 0.24, h * 0.35);
+        ctx.quadraticCurveTo(w * 0.27, h * 0.15, w * 0.45, h * 0.15);
+        ctx.quadraticCurveTo(w * 0.59, h * 0.15, w * 0.61, h * 0.31);
+        ctx.lineTo(w * 0.66, h * 0.40);
+        ctx.lineTo(w * 0.61, h * 0.43);
+        ctx.quadraticCurveTo(w * 0.63, h * 0.46, w * 0.60, h * 0.49);
+        ctx.quadraticCurveTo(w * 0.62, h * 0.55, w * 0.55, h * 0.59);
+        ctx.quadraticCurveTo(w * 0.50, h * 0.61, w * 0.48, h * 0.71);
+        ctx.quadraticCurveTo(w * 0.66, h * 0.77, w * 0.75, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Hair bun
+        ctx.beginPath();
+        ctx.arc(w * 0.21, h * 0.32, w * 0.095, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle rim highlight in hair
+        ctx.strokeStyle = '#E8E2D7';
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(w * 0.44, h * 0.34, w * 0.13, Math.PI * 1.12, Math.PI * 1.65);
+        ctx.stroke();
+
+        // Gentle floating botanical leaves
+        ctx.fillStyle = '#3B3631';
+        for (let i = 0; i < 3; i++) {
+          ctx.save();
+          ctx.translate(w * (0.77 + i * 0.03), h * (0.23 + i * 0.14));
+          ctx.rotate(-0.45 + i * 0.28);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function drawCozyCat(ctx, w, h) {
+        ctx.fillStyle = '#F9F6F0';
+        ctx.fillRect(0, 0, w, h);
+
+        // Soft sunlit window panes
+        ctx.strokeStyle = '#CFC7BB';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(42, 42, w - 84, h - 84);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, 42);
+        ctx.lineTo(w * 0.5, h - 42);
+        ctx.moveTo(42, h * 0.44);
+        ctx.lineTo(w - 42, h * 0.44);
+        ctx.stroke();
+
+        // Warm crescent moon outside window
+        ctx.fillStyle = '#2B2622';
+        ctx.beginPath();
+        ctx.arc(w * 0.27, h * 0.24, 42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#F9F6F0';
+        ctx.beginPath();
+        ctx.arc(w * 0.30, h * 0.22, 36, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cozy sitting cat silhouette
+        ctx.fillStyle = '#151311';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.56, h * 0.74, w * 0.165, h * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(w * 0.55, h * 0.47, w * 0.118, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pointed cat ears
+        ctx.beginPath();
+        ctx.moveTo(w * 0.45, h * 0.42);
+        ctx.lineTo(w * 0.43, h * 0.28);
+        ctx.lineTo(w * 0.53, h * 0.38);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(w * 0.65, h * 0.42);
+        ctx.lineTo(w * 0.67, h * 0.28);
+        ctx.lineTo(w * 0.57, h * 0.38);
+        ctx.closePath();
+        ctx.fill();
+
+        // Curled tail
+        ctx.strokeStyle = '#151311';
+        ctx.lineWidth = 26;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.68, h * 0.87);
+        ctx.bezierCurveTo(w * 0.89, h * 0.86, w * 0.89, h * 0.59, w * 0.76, h * 0.64);
+        ctx.stroke();
+
+        // Bright expressive eyes
+        ctx.fillStyle = '#F9F6F0';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.51, h * 0.47, 10, 6.5, 0.1, 0, Math.PI * 2);
+        ctx.ellipse(w * 0.59, h * 0.47, 10, 6.5, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawMountainMoon(ctx, w, h) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+        sky.addColorStop(0, '#F7F4EE');
+        sky.addColorStop(1, '#D3CBBF');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        // Bold dark full moon
+        ctx.fillStyle = '#221E1B';
+        ctx.beginPath();
+        ctx.arc(w * 0.5, h * 0.30, w * 0.17, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Thin mist ribbon across moon
+        ctx.fillStyle = '#F5F1E9';
+        drawRoundedRect(ctx, w * 0.22, h * 0.31, w * 0.56, 16, 8);
+        ctx.fill();
+
+        // Distant mountain ridge
+        ctx.fillStyle = '#6A625A';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.62);
+        ctx.lineTo(w * 0.24, h * 0.46);
+        ctx.lineTo(w * 0.48, h * 0.58);
+        ctx.lineTo(w * 0.76, h * 0.42);
+        ctx.lineTo(w, h * 0.57);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Mid mountain ridge
+        ctx.fillStyle = '#332E2A';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.72);
+        ctx.lineTo(w * 0.32, h * 0.54);
+        ctx.lineTo(w * 0.58, h * 0.69);
+        ctx.lineTo(w * 0.86, h * 0.56);
+        ctx.lineTo(w, h * 0.66);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Foreground silhouette peaks & tranquil lake reflection
+        ctx.fillStyle = '#151311';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.78);
+        ctx.quadraticCurveTo(w * 0.22, h * 0.68, w * 0.45, h * 0.80);
+        ctx.quadraticCurveTo(w * 0.75, h * 0.86, w, h * 0.73);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pale shimmering reflection bars
+        ctx.fillStyle = '#ECE6DC';
+        drawRoundedRect(ctx, w * 0.38, h * 0.86, w * 0.24, 9, 4);
+        ctx.fill();
+        drawRoundedRect(ctx, w * 0.43, h * 0.91, w * 0.14, 7, 3.5);
+        ctx.fill();
+      }
+
+      /* =========================================================================
+         2. PROCEDURAL WEB AUDIO API SOUND EFFECTS
+         ========================================================================= */
+      class CozyAudio {
+        constructor() {
+          this.ctx = null;
+          this.master = null;
+          this.noiseBuf = null;
+          this.printHum = null;
+          this.muted = false;
+        }
+        ensure() {
+          if (this.muted) return null;
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return null;
+              this.ctx = new AudioCtx();
+              // Gentle bus compressor keeps the clicks crisp but never harsh
+              const comp = this.ctx.createDynamicsCompressor();
+              comp.threshold.value = -20;
+              comp.knee.value = 12;
+              comp.ratio.value = 3;
+              this.master = this.ctx.createGain();
+              this.master.gain.value = 0.9;
+              this.master.connect(comp).connect(this.ctx.destination);
+              const len = Math.floor(this.ctx.sampleRate * 2);
+              this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+              const ch = this.noiseBuf.getChannelData(0);
+              for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+            }
+            if (this.ctx.state === 'suspended') this.ctx.resume().catch(function () {});
+          } catch (err) {
+            return null;
+          }
+          return this.ctx;
+        }
+        // Short filtered noise burst: the building block of every mechanical click
+        burst(t0, dur, type, freq, q, peak, attack, tau) {
+          const ctx = this.ctx;
+          const src = ctx.createBufferSource();
+          src.buffer = this.noiseBuf;
+          const f = ctx.createBiquadFilter();
+          f.type = type;
+          f.frequency.value = freq;
+          f.Q.value = q;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(peak, t0 + attack);
+          g.gain.setTargetAtTime(0.0001, t0 + attack, tau);
+          src.connect(f).connect(g).connect(this.master);
+          src.start(t0, Math.random() * 1.5);
+          src.stop(t0 + dur);
+        }
+        thump(t0, f0, f1, dur, peak) {
+          const ctx = this.ctx;
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f0, t0);
+          o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(peak, t0 + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          o.connect(g).connect(this.master);
+          o.start(t0);
+          o.stop(t0 + dur + 0.02);
+        }
+        playShutter() {
+          if (!this.ensure()) return;
+          const t = this.ctx.currentTime + 0.01;
+          // button bottoming out: tiny plastic tick
+          this.burst(t, 0.03, 'highpass', 3800, 0.7, 0.14, 0.001, 0.004);
+          // blades snap shut: dry, bright clack with a little body
+          this.burst(t + 0.028, 0.08, 'bandpass', 2300, 1.3, 0.32, 0.001, 0.012);
+          this.thump(t + 0.028, 170, 70, 0.07, 0.14);
+          // blades reopen: softer second click
+          this.burst(t + 0.105, 0.06, 'bandpass', 3100, 1.6, 0.16, 0.001, 0.009);
+        }
+        // Instant-camera eject: geared motor "zrrrrr" that spins up, runs, spins down
+        playEject(duration) {
+          if (!this.ensure()) return;
+          const ctx = this.ctx;
+          const t = ctx.currentTime + 0.01;
+          const end = t + duration;
+
+          const src = ctx.createBufferSource();
+          src.buffer = this.noiseBuf;
+          src.loop = true;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 0.9;
+          bp.frequency.setValueAtTime(800, t);
+          bp.frequency.linearRampToValueAtTime(1450, t + 0.18);
+          bp.frequency.setValueAtTime(1450, end - 0.16);
+          bp.frequency.linearRampToValueAtTime(950, end);
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 3000;
+          // gear teeth: amplitude-chop the noise at a few dozen Hz
+          const chop = ctx.createGain();
+          chop.gain.value = 0.55;
+          const lfo = ctx.createOscillator();
+          lfo.type = 'triangle';
+          lfo.frequency.setValueAtTime(34, t);
+          lfo.frequency.linearRampToValueAtTime(58, t + 0.2);
+          lfo.frequency.setValueAtTime(58, end - 0.16);
+          lfo.frequency.linearRampToValueAtTime(36, end);
+          const depth = ctx.createGain();
+          depth.gain.value = 0.42;
+          lfo.connect(depth).connect(chop.gain);
+          const env = ctx.createGain();
+          env.gain.setValueAtTime(0.0001, t);
+          env.gain.linearRampToValueAtTime(0.10, t + 0.07);
+          env.gain.setValueAtTime(0.10, end - 0.12);
+          env.gain.linearRampToValueAtTime(0.0001, end);
+          src.connect(bp).connect(lp).connect(chop).connect(env).connect(this.master);
+
+          // motor body: soft low tone under the gears
+          const m = ctx.createOscillator();
+          m.type = 'triangle';
+          m.frequency.setValueAtTime(130, t);
+          m.frequency.linearRampToValueAtTime(215, t + 0.2);
+          m.frequency.setValueAtTime(215, end - 0.16);
+          m.frequency.linearRampToValueAtTime(140, end);
+          const mlp = ctx.createBiquadFilter();
+          mlp.type = 'lowpass';
+          mlp.frequency.value = 520;
+          const mg = ctx.createGain();
+          mg.gain.setValueAtTime(0.0001, t);
+          mg.gain.linearRampToValueAtTime(0.045, t + 0.08);
+          mg.gain.setValueAtTime(0.045, end - 0.12);
+          mg.gain.linearRampToValueAtTime(0.0001, end);
+          m.connect(mlp).connect(mg).connect(this.master);
+
+          src.start(t);
+          lfo.start(t);
+          m.start(t);
+          src.stop(end + 0.05);
+          lfo.stop(end + 0.05);
+          m.stop(end + 0.05);
+
+          // card sliding past the rollers, then the rollers let go
+          this.burst(t + 0.12, duration, 'highpass', 5200, 0.5, 0.02, duration * 0.55, 0.08);
+          this.thump(end - 0.02, 140, 60, 0.09, 0.11);
+          this.burst(end - 0.02, 0.05, 'bandpass', 1300, 1.2, 0.10, 0.001, 0.01);
+        }
+        // Print head: a quiet stepper hum that ticks each time the nozzle turns around
+        startPrint() {
+          if (!this.ensure()) return;
+          this.stopPrint();
+          const ctx = this.ctx;
+          const t = ctx.currentTime;
+          const o1 = ctx.createOscillator();
+          const o2 = ctx.createOscillator();
+          o1.type = 'sine';
+          o2.type = 'triangle';
+          o1.frequency.value = 300;
+          o2.frequency.value = 600;
+          const g2 = ctx.createGain();
+          g2.gain.value = 0.22;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 1300;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.03, t + 0.15);
+          o1.connect(lp);
+          o2.connect(g2).connect(lp);
+          lp.connect(g).connect(this.master);
+          o1.start(t);
+          o2.start(t);
+          this.printHum = { o1: o1, o2: o2, g: g, col: -1 };
+        }
+        setPrintColumn(col, progress) {
+          const h = this.printHum;
+          if (!h || !this.ctx || h.col === col) return;
+          h.col = col;
+          const t = this.ctx.currentTime;
+          const f = (300 + progress * 40) * (col % 2 === 0 ? 1 : 1.012);
+          h.o1.frequency.setTargetAtTime(f, t, 0.01);
+          h.o2.frequency.setTargetAtTime(f * 2, t, 0.01);
+          h.g.gain.setTargetAtTime(0.014, t, 0.005);
+          h.g.gain.setTargetAtTime(0.03, t + 0.02, 0.02);
+          this.burst(t, 0.02, 'bandpass', 4200, 2.5, 0.025, 0.001, 0.003);
+        }
+        stopPrint() {
+          const h = this.printHum;
+          this.printHum = null;
+          if (!h || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          h.g.gain.cancelScheduledValues(t);
+          h.g.gain.setTargetAtTime(0.0001, t, 0.04);
+          h.o1.stop(t + 0.3);
+          h.o2.stop(t + 0.3);
+        }
+        // Print finished: two soft bell notes
+        playDone() {
+          if (!this.ensure()) return;
+          const ctx = this.ctx;
+          const self = this;
+          const t = ctx.currentTime + 0.02;
+          [[1046.5, 0], [1568, 0.11]].forEach(function (n) {
+            [[1, 0.05, 0.9], [2.76, 0.012, 0.35]].forEach(function (p) {
+              const o = ctx.createOscillator();
+              const g = ctx.createGain();
+              o.type = 'sine';
+              o.frequency.value = n[0] * p[0];
+              g.gain.setValueAtTime(0.0001, t + n[1]);
+              g.gain.linearRampToValueAtTime(p[1], t + n[1] + 0.006);
+              g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + p[2]);
+              o.connect(g).connect(self.master);
+              o.start(t + n[1]);
+              o.stop(t + n[1] + p[2] + 0.05);
+            });
+          });
+        }
+        playWoodTap() {
+          if (!this.ensure()) return;
+          const t = this.ctx.currentTime;
+          this.thump(t, 460 + Math.random() * 90, 155, 0.042, 0.08);
+        }
+        playFlip() {
+          if (!this.ensure()) return;
+          const t = this.ctx.currentTime;
+          this.burst(t, 0.12, 'bandpass', 2600, 0.8, 0.05, 0.03, 0.03);
+          this.thump(t + 0.05, 380, 160, 0.04, 0.05);
+        }
+        playKnobClick() {
+          if (!this.ensure()) return;
+          const t = this.ctx.currentTime;
+          this.burst(t, 0.03, 'bandpass', 3200, 2, 0.12, 0.001, 0.005);
+          this.thump(t, 860, 300, 0.028, 0.06);
+        }
+      }
+      const audio = new CozyAudio();
+
+      /* =========================================================================
+         3. IMAGE LUMINANCE SAMPLER & PURE-JS STORE-ZIP .3MF PACKAGER
+         ========================================================================= */
+      /* Stripe model, same rules as stripe_portrait.py in the toolkit:
+         - lines run vertically, one per column, all at one constant height (a single black layer)
+         - tone is carried only by line width: w_min .. pitch - g_min, shaped by gamma
+         - near-white stretches break the line; every run ends in a round cap */
+      const STRIPE = {
+        wMinFrac: 0.25,   // 0.2 mm of a 0.8 mm pitch
+        wMaxFrac: 0.81,   // pitch - g_min (0.15 mm) on a 0.8 mm pitch
+        tWhite: 0.06,
+        sigma: 1.0
+      };
+
+      function gaussianKernel(sigma) {
+        const r = Math.ceil(4 * sigma);
+        const k = [];
+        let sum = 0;
+        for (let x = -r; x <= r; x++) {
+          const v = Math.exp(-0.5 * (x / sigma) * (x / sigma));
+          k.push(v);
+          sum += v;
+        }
+        return k.map(function (v) { return v / sum; });
+      }
+      const STRIPE_KERNEL = gaussianKernel(STRIPE.sigma);
+
+      function smoothEdge(arr) {
+        const r = (STRIPE_KERNEL.length - 1) / 2;
+        const n = arr.length;
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = -r; j <= r; j++) {
+            const idx = Math.max(0, Math.min(n - 1, i + j));
+            s += arr[idx] * STRIPE_KERNEL[j + r];
+          }
+          out[i] = s;
+        }
+        return out;
+      }
+
+      function maskRuns(mask) {
+        const runs = [];
+        let s = 0;
+        for (let i = 1; i <= mask.length; i++) {
+          if (i === mask.length || mask[i] !== mask[s]) {
+            runs.push({ s: s, e: i, on: mask[s] === 1 });
+            s = i;
+          }
+        }
+        return runs;
+      }
+
+      // Sample the photo into cols × rows (row 0 = bottom of the picture) and turn each column into line runs
+      function computeStripeColumns(sourceCanvas, cols, rows, contrast, gamma) {
+        const c = document.createElement('canvas');
+        c.width = cols;
+        c.height = rows;
+        const ctx = c.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        const sw = sourceCanvas.width;
+        const sh = sourceCanvas.height;
+        const minDim = Math.min(sw, sh);
+        const sx = (sw - minDim) * 0.5;
+        const sy = (sh - minDim) * 0.5;
+        const sSize = minDim;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, cols, rows);
+        ctx.drawImage(sourceCanvas, sx, sy, sSize, sSize, 0, 0, cols, rows);
+        const px = ctx.getImageData(0, 0, cols, rows).data;
+        const minRun = Math.max(2, Math.round(rows / 75)); // about 1 mm
+
+        const columns = [];
+        for (let ci = 0; ci < cols; ci++) {
+          const dark = new Float32Array(rows);
+          const wf = new Float32Array(rows);
+          for (let r = 0; r < rows; r++) {
+            const idx = ((rows - 1 - r) * cols + ci) * 4;
+            const lum = (0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2]) / 255;
+            const cl = Math.max(0, Math.min(1, (lum - 0.5) * contrast + 0.5));
+            dark[r] = 1 - cl;
+            wf[r] = STRIPE.wMinFrac + (STRIPE.wMaxFrac - STRIPE.wMinFrac) * Math.pow(dark[r], gamma);
+          }
+          const ws = smoothEdge(wf);
+          const mask = new Uint8Array(rows);
+          for (let r = 0; r < rows; r++) mask[r] = dark[r] >= STRIPE.tWhite ? 1 : 0;
+          // fill short white gaps, then drop short black islands (same order as the toolkit)
+          maskRuns(mask).forEach(function (run) {
+            if (!run.on && run.e - run.s < minRun) mask.fill(1, run.s, run.e);
+          });
+          maskRuns(mask).forEach(function (run) {
+            if (run.on && run.e - run.s < minRun) mask.fill(0, run.s, run.e);
+          });
+          const runs = maskRuns(mask).filter(function (run) { return run.on; });
+          columns.push({ ws: ws, runs: runs });
+        }
+        return { cols: cols, rows: rows, columns: columns };
+      }
+
+      /* Outline of every line run as a closed clockwise polygon:
+         left edge bottom→top, top cap, right edge top→bottom, bottom cap.
+         vals[] is the print order: column index + distance along the nozzle's path (snake). */
+      function buildStripeOutlines(model, L) {
+        const cols = model.cols;
+        const rows = model.rows;
+        const pitch = L.w / cols;
+        const capR = STRIPE.wMaxFrac * pitch * 0.5;
+        const yBot = L.cy - L.h * 0.5 + capR;
+        const yTop = L.cy + L.h * 0.5 - capR;
+        const span = yTop - yBot;
+        const pathStart = yBot - capR;
+        const pathLen = span + capR * 2;
+        const k = L.capSteps || 6;
+        const outlines = [];
+
+        for (let ci = 0; ci < cols; ci++) {
+          const col = model.columns[ci];
+          const x = L.cx - L.w * 0.5 + (ci + 0.5) * pitch;
+          const upward = ci % 2 === 0;
+          for (let ri = 0; ri < col.runs.length; ri++) {
+            const run = col.runs[ri];
+            const ys = [yBot + (run.s / rows) * span];
+            const ww = [col.ws[run.s] * pitch];
+            for (let r = run.s; r < run.e; r++) {
+              ys.push(yBot + ((r + 0.5) / rows) * span);
+              ww.push(col.ws[r] * pitch);
+            }
+            ys.push(yBot + (run.e / rows) * span);
+            ww.push(col.ws[run.e - 1] * pitch);
+            const n = ys.length - 1;
+            const M = 2 * n + 2 * k + 2;
+            const pts = new Float32Array(M * 2);
+            const vals = new Float32Array(M);
+            const put = function (i, px, py) {
+              pts[i * 2] = px;
+              pts[i * 2 + 1] = py;
+              const tt = Math.max(0, Math.min(1, (py - pathStart) / pathLen));
+              vals[i] = ci + (upward ? tt : 1 - tt);
+            };
+            for (let i = 0; i <= n; i++) {
+              put(i, x - ww[i] * 0.5, ys[i]);
+              put(n + k + 1 + (n - i), x + ww[i] * 0.5, ys[i]);
+            }
+            const rT = ww[n] * 0.5;
+            const rB = ww[0] * 0.5;
+            for (let j = 1; j <= k; j++) {
+              const tTop = Math.PI - (j * Math.PI) / (k + 1);
+              put(n + j, x + rT * Math.cos(tTop), ys[n] + rT * Math.sin(tTop));
+              const tBot = -(j * Math.PI) / (k + 1);
+              put(2 * n + k + 1 + j, x + rB * Math.cos(tBot), ys[0] + rB * Math.sin(tBot));
+            }
+            outlines.push({ n: n, k: k, pts: pts, vals: vals });
+          }
+        }
+        return {
+          outlines: outlines,
+          meta: { cols: cols, pitch: pitch, x0: L.cx - L.w * 0.5, pathStart: pathStart, pathLen: pathLen }
+        };
+      }
+
+      // Counter-clockwise (seen from +Z) triangles of one outline's top face
+      function outlineTopTriangles(n, k) {
+        const tris = [];
+        const R = function (i) { return n + k + 1 + (n - i); };
+        for (let i = 0; i < n; i++) {
+          tris.push(i, R(i), R(i + 1));
+          tris.push(i, R(i + 1), i + 1);
+        }
+        // top cap: fan from L_n across the cap to R_n
+        const top = [n];
+        for (let j = 1; j <= k; j++) top.push(n + j);
+        top.push(R(n));
+        for (let j = 1; j <= k; j++) tris.push(top[0], top[j + 1], top[j]);
+        // bottom cap: fan from R_0 across the cap to L_0
+        const bot = [R(0)];
+        for (let j = 1; j <= k; j++) bot.push(2 * n + k + 1 + j);
+        bot.push(0);
+        for (let j = 1; j <= k; j++) tris.push(bot[0], bot[j + 1], bot[j]);
+        return tris;
+      }
+
+      // Display mesh: flat top + side walls (no bottom; it sits on the card)
+      function buildStripeBufferGeometry(outlines, height) {
+        let vCount = 0;
+        let iCount = 0;
+        for (let o = 0; o < outlines.length; o++) {
+          const M = outlines[o].pts.length / 2;
+          vCount += M + M * 4;
+          iCount += (2 * outlines[o].n + 2 * outlines[o].k) * 3 + M * 6;
+        }
+        const pos = new Float32Array(vCount * 3);
+        const nor = new Float32Array(vCount * 3);
+        const prt = new Float32Array(vCount);
+        const idx = new Uint32Array(iCount);
+        let v = 0;
+        let ii = 0;
+        for (let o = 0; o < outlines.length; o++) {
+          const ol = outlines[o];
+          const M = ol.pts.length / 2;
+          const base = v;
+          for (let i = 0; i < M; i++) {
+            pos[v * 3] = ol.pts[i * 2];
+            pos[v * 3 + 1] = ol.pts[i * 2 + 1];
+            pos[v * 3 + 2] = height;
+            nor[v * 3 + 2] = 1;
+            prt[v] = ol.vals[i];
+            v++;
+          }
+          const tris = outlineTopTriangles(ol.n, ol.k);
+          for (let t = 0; t < tris.length; t++) idx[ii++] = base + tris[t];
+          for (let i = 0; i < M; i++) {
+            const a = i;
+            const b = (i + 1) % M;
+            const ax = ol.pts[a * 2], ay = ol.pts[a * 2 + 1];
+            const bx = ol.pts[b * 2], by = ol.pts[b * 2 + 1];
+            let nx = -(by - ay);
+            let ny = bx - ax;
+            const len = Math.hypot(nx, ny) || 1;
+            nx /= len;
+            ny /= len;
+            const w0 = v;
+            const quad = [[ax, ay, 0, ol.vals[a]], [bx, by, 0, ol.vals[b]], [bx, by, height, ol.vals[b]], [ax, ay, height, ol.vals[a]]];
+            for (let q = 0; q < 4; q++) {
+              pos[v * 3] = quad[q][0];
+              pos[v * 3 + 1] = quad[q][1];
+              pos[v * 3 + 2] = quad[q][2];
+              nor[v * 3] = nx;
+              nor[v * 3 + 1] = ny;
+              prt[v] = quad[q][3];
+              v++;
+            }
+            // (a_bot, b_top, b_bot), (a_bot, a_top, b_top): outward for a clockwise outline
+            idx[ii++] = w0; idx[ii++] = w0 + 2; idx[ii++] = w0 + 1;
+            idx[ii++] = w0; idx[ii++] = w0 + 3; idx[ii++] = w0 + 2;
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+        geo.setAttribute('aPrint', new THREE.BufferAttribute(prt, 1));
+        geo.setIndex(new THREE.BufferAttribute(idx, 1));
+        geo.computeBoundingSphere();
+        return geo;
+      }
+
+      // Pure-JS CRC32 & Store-ZIP builder for real .3MF files
+      const CRC32_TABLE = (function () {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+
+      function crc32(bytes) {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      }
+
+      function buildStoreZip(files) {
+        const enc = new TextEncoder();
+        const entries = files.map(function (f) {
+          const nameBytes = enc.encode(f.name);
+          const dataBytes = typeof f.content === 'string' ? enc.encode(f.content) : f.content;
+          return { nameBytes: nameBytes, dataBytes: dataBytes, crc: crc32(dataBytes), offset: 0 };
+        });
+
+        let total = 0;
+        for (let i = 0; i < entries.length; i++) {
+          entries[i].offset = total;
+          total += 30 + entries[i].nameBytes.length + entries[i].dataBytes.length;
+        }
+        const centralStart = total;
+        for (let i = 0; i < entries.length; i++) total += 46 + entries[i].nameBytes.length;
+        total += 22;
+
+        const out = new Uint8Array(total);
+        const view = new DataView(out.buffer);
+        let p = 0;
+
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          view.setUint32(p, 0x04034B50, true); p += 4;
+          view.setUint16(p, 20, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint32(p, e.crc, true); p += 4;
+          view.setUint32(p, e.dataBytes.length, true); p += 4;
+          view.setUint32(p, e.dataBytes.length, true); p += 4;
+          view.setUint16(p, e.nameBytes.length, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          out.set(e.nameBytes, p); p += e.nameBytes.length;
+          out.set(e.dataBytes, p); p += e.dataBytes.length;
+        }
+
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          view.setUint32(p, 0x02014B50, true); p += 4;
+          view.setUint16(p, 20, true); p += 2;
+          view.setUint16(p, 20, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint32(p, e.crc, true); p += 4;
+          view.setUint32(p, e.dataBytes.length, true); p += 4;
+          view.setUint32(p, e.dataBytes.length, true); p += 4;
+          view.setUint16(p, e.nameBytes.length, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint16(p, 0, true); p += 2;
+          view.setUint32(p, 0, true); p += 4;
+          view.setUint32(p, e.offset, true); p += 4;
+          out.set(e.nameBytes, p); p += e.nameBytes.length;
+        }
+
+        const centralSize = p - centralStart;
+        view.setUint32(p, 0x06054B50, true); p += 4;
+        view.setUint16(p, 0, true); p += 2;
+        view.setUint16(p, 0, true); p += 2;
+        view.setUint16(p, entries.length, true); p += 2;
+        view.setUint16(p, entries.length, true); p += 2;
+        view.setUint32(p, centralSize, true); p += 4;
+        view.setUint32(p, centralStart, true); p += 4;
+        view.setUint16(p, 0, true); p += 2;
+
+        return new Blob([out], { type: 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml' });
+      }
+
+      function appendOrientedBox(verts, tris, cx, cy, z0, z1, lx, ly, rotZ) {
+        const b = verts.length / 3;
+        const hx = lx * 0.5;
+        const hy = ly * 0.5;
+        const ca = Math.cos(rotZ);
+        const sa = Math.sin(rotZ);
+        const corners = [
+          [-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]
+        ];
+        for (let layer = 0; layer < 2; layer++) {
+          const z = layer === 0 ? z0 : z1;
+          for (let i = 0; i < 4; i++) {
+            const rx = corners[i][0] * ca - corners[i][1] * sa + cx;
+            const ry = corners[i][0] * sa + corners[i][1] * ca + cy;
+            verts.push(rx, ry, z);
+          }
+        }
+        tris.push(
+          b+0, b+2, b+1,  b+0, b+3, b+2,
+          b+4, b+5, b+6,  b+4, b+6, b+7,
+          b+0, b+1, b+5,  b+0, b+5, b+4,
+          b+2, b+3, b+7,  b+2, b+7, b+6,
+          b+1, b+2, b+6,  b+1, b+6, b+5,
+          b+3, b+0, b+4,  b+3, b+4, b+7
+        );
+      }
+
+      // One closed, manifold prism per line run (top, bottom, walls)
+      function appendStripePrism(verts, tris, ol, z0, z1) {
+        const M = ol.pts.length / 2;
+        const b = verts.length / 3;
+        for (let i = 0; i < M; i++) verts.push(ol.pts[i * 2], ol.pts[i * 2 + 1], z1);
+        for (let i = 0; i < M; i++) verts.push(ol.pts[i * 2], ol.pts[i * 2 + 1], z0);
+        const top = outlineTopTriangles(ol.n, ol.k);
+        for (let i = 0; i < top.length; i += 3) {
+          tris.push(b + top[i], b + top[i + 1], b + top[i + 2]);
+          tris.push(b + M + top[i], b + M + top[i + 2], b + M + top[i + 1]);
+        }
+        for (let i = 0; i < M; i++) {
+          const a = i;
+          const c = (i + 1) % M;
+          tris.push(b + M + a, b + c, b + M + c);
+          tris.push(b + M + a, b + a, b + c);
+        }
+      }
+
+      function meshXml(id, name, verts, tris) {
+        const vArr = [];
+        for (let i = 0; i < verts.length; i += 3) {
+          vArr.push('<vertex x="' + verts[i].toFixed(3) + '" y="' + verts[i+1].toFixed(3) + '" z="' + verts[i+2].toFixed(3) + '"/>');
+        }
+        const tArr = [];
+        for (let i = 0; i < tris.length; i += 3) {
+          tArr.push('<triangle v1="' + tris[i] + '" v2="' + tris[i+1] + '" v3="' + tris[i+2] + '"/>');
+        }
+        return '<object id="' + id + '" name="' + name + '" type="model"><mesh><vertices>' + vArr.join('') + '</vertices><triangles>' + tArr.join('') + '</triangles></mesh></object>';
+      }
+
+      const PRINT_LINE_H = 0.16;   // one black layer: every line has this same height
+      const PRINT_BORDER_H = 0.32; // white border stands two layers proud
+
+      function download3MF(opts) {
+        const frameV = [], frameT = [];
+        const stripeV = [], stripeT = [];
+
+        const tileW = opts.widthMm;
+        const tileH = opts.widthMm * 1.19;
+        const sideB = tileW * 0.08;
+        const topB = tileW * 0.08;
+        const botB = tileW * 0.27;
+        const innerW = tileW - sideB * 2;
+        const innerH = tileH - topB - botB;
+        const baseZ = opts.baseMm;
+        const wallZ = baseZ + PRINT_BORDER_H;
+        const rowStep = 0.25; // mm between width samples along a line
+
+        // White backing plate + raised border
+        appendOrientedBox(frameV, frameT, tileW * 0.5, tileH * 0.5, 0, baseZ, tileW, tileH, 0);
+        appendOrientedBox(frameV, frameT, tileW * 0.5, botB * 0.5, baseZ, wallZ, tileW, botB, 0);
+        appendOrientedBox(frameV, frameT, tileW * 0.5, tileH - topB * 0.5, baseZ, wallZ, tileW, topB, 0);
+        appendOrientedBox(frameV, frameT, sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
+        appendOrientedBox(frameV, frameT, tileW - sideB * 0.5, botB + innerH * 0.5, baseZ, wallZ, sideB, innerH, 0);
+
+        // Black vertical lines: constant height, width carries the tone
+        const lineModel = computeStripeColumns(
+          opts.sourceCanvas,
+          opts.density,
+          Math.max(40, Math.round(innerH / rowStep)),
+          opts.contrast,
+          opts.gamma
+        );
+        const built = buildStripeOutlines(lineModel, {
+          cx: sideB + innerW * 0.5,
+          cy: botB + innerH * 0.5,
+          w: innerW,
+          h: innerH,
+          capSteps: 10
+        });
+        for (let i = 0; i < built.outlines.length; i++) {
+          appendStripePrism(stripeV, stripeT, built.outlines[i], baseZ, baseZ + PRINT_LINE_H);
+        }
+
+        const contentTypes = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>';
+        const rels = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+        const model = '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>' +
+          meshXml(1, 'White_Frame_PLA', frameV, frameT) +
+          meshXml(2, 'Black_Lines_PLA', stripeV, stripeT) +
+          '</resources><build><item objectid="1"/><item objectid="2"/></build></model>';
+
+        const blob = buildStoreZip([
+          { name: '[Content_Types].xml', content: contentTypes },
+          { name: '_rels/.rels', content: rels },
+          { name: '3D/3dmodel.model', content: model }
+        ]);
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'StripeFrame_' + tileW + 'mm.3mf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+      }
+
+      /* =========================================================================
+         4. SHARED APPLICATION STATE & TOAST HELPER
+         ========================================================================= */
+      const appState = {
+        mode: 'desk',          // 'desk' | 'ejecting' | 'inspect'
+        currentPreset: 0,
+        currentSourceCanvas: createPresetCanvas(0),
+        density: 75,           // lines across the picture: 86 细腻 | 75 标准 | 60 复古
+        gamma: 1.8,            // darkness → line width curve (toolkit default)
+        contrast: 1.30,
+        widthMm: 100,
+        baseMm: 1.6,
+        serialCounter: 1,
+        // 3D controller hooks populated once Three.js initializes
+        studio: null
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.style.opacity = '1';
+        el.style.transform = 'translate(-50%, 0)';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.style.opacity = '0';
+          el.style.transform = 'translate(-50%, -8px)';
+        }, 2500);
+      }
+
+      /* =========================================================================
+         5. INDEPENDENT UI BINDING (WORKS IMMEDIATELY ON DOMCONTENTLOADED)
+         ========================================================================= */
+      function updateModeUI() {
+        const deskHud = document.getElementById('desk-hud');
+        const inspectPanel = document.getElementById('inspect-panel');
+
+        deskHud.classList.toggle('hidden', appState.mode !== 'desk');
+        inspectPanel.classList.toggle('hidden', appState.mode !== 'inspect');
+        inspectPanel.classList.toggle('flex', appState.mode === 'inspect');
+      }
+
+      function syncPresetButtons(activeIdx) {
+        document.querySelectorAll('.preset-btn').forEach(function (b) {
+          const isAct = activeIdx !== null && Number(b.dataset.preset) === activeIdx;
+          b.className = isAct
+            ? 'preset-btn px-2.5 py-1 rounded-xl text-xs transition-all bg-[#2D2621] text-[#FBF8F2] cursor-pointer'
+            : 'preset-btn px-2.5 py-1 rounded-xl text-xs transition-all text-[#6E6358] hover:bg-[#EFE9DF] cursor-pointer';
+        });
+      }
+
+      function syncDensityButtons(val) {
+        const map = { 86: '细腻 · 86 条', 75: '标准 · 75 条', 60: '复古 · 60 条' };
+        document.getElementById('label-density').textContent = map[val] || (val + ' 条');
+        document.querySelectorAll('.density-btn').forEach(function (b) {
+          const isAct = Number(b.dataset.density) === val;
+          b.className = isAct
+            ? 'density-btn py-1.5 rounded-xl text-[11px] border border-[#2D2621] bg-[#2D2621] text-[#FBF8F2] transition-all cursor-pointer'
+            : 'density-btn py-1.5 rounded-xl text-[11px] border border-[#E2D9CC] text-[#6E6358] hover:border-[#2D2621]/30 transition-all cursor-pointer';
+        });
+      }
+
+      function syncGamma(val) {
+        document.getElementById('slider-gamma').value = val;
+        document.getElementById('label-gamma').textContent = 'γ ' + val.toFixed(1);
+      }
+
+      function handleImageFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('请上传 JPG / PNG / WebP 格式图片');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const img = new Image();
+          img.onload = function () {
+            const c = document.createElement('canvas');
+            const size = 512;
+            c.width = size;
+            c.height = size;
+            const ctx = c.getContext('2d');
+            const minD = Math.min(img.width, img.height);
+            ctx.drawImage(img, (img.width - minD) / 2, (img.height - minD) / 2, minD, minD, 0, 0, size, size);
+
+            appState.currentSourceCanvas = c;
+            appState.currentPreset = null;
+            syncPresetButtons(null);
+
+            if (appState.studio) {
+              appState.studio.onPhotoLoaded(c, null);
+            }
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function bindUIEvents() {
+        const fileInput = document.getElementById('file-input');
+        const dropOverlay = document.getElementById('drop-overlay');
+
+        document.getElementById('btn-upload').addEventListener('click', function () {
+          fileInput.click();
+        });
+        document.getElementById('btn-inspect-upload').addEventListener('click', function () {
+          fileInput.click();
+        });
+        fileInput.addEventListener('change', function (e) {
+          if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
+          fileInput.value = '';
+        });
+
+        let dragDepth = 0;
+        window.addEventListener('dragenter', function (e) {
+          e.preventDefault();
+          dragDepth++;
+          dropOverlay.classList.add('active');
+        });
+        window.addEventListener('dragover', function (e) { e.preventDefault(); });
+        window.addEventListener('dragleave', function () {
+          dragDepth--;
+          if (dragDepth <= 0) {
+            dragDepth = 0;
+            dropOverlay.classList.remove('active');
+          }
+        });
+        window.addEventListener('drop', function (e) {
+          e.preventDefault();
+          dragDepth = 0;
+          dropOverlay.classList.remove('active');
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+            handleImageFile(e.dataTransfer.files[0]);
+          }
+        });
+
+        // Sound mute toggle
+        document.getElementById('btn-mute').addEventListener('click', function () {
+          audio.muted = !audio.muted;
+          document.getElementById('icon-sound-on').classList.toggle('hidden', audio.muted);
+          document.getElementById('icon-sound-off').classList.toggle('hidden', !audio.muted);
+          showToast(audio.muted ? '已静音' : '已开启拟真音效');
+        });
+
+        // Desk preset buttons & Shoot button
+        document.querySelectorAll('.preset-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const idx = Number(btn.dataset.preset);
+            const canvas = createPresetCanvas(idx);
+            appState.currentSourceCanvas = canvas;
+            appState.currentPreset = idx;
+            syncPresetButtons(idx);
+            audio.playKnobClick();
+            if (appState.studio) appState.studio.setCameraPreview(canvas);
+          });
+        });
+
+        document.getElementById('btn-shoot-hud').addEventListener('click', function () {
+          if (appState.studio) appState.studio.triggerShoot();
+        });
+
+        // Inspect preset quick switch
+        document.querySelectorAll('.inspect-preset-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const idx = Number(btn.dataset.inspectPreset);
+            const canvas = createPresetCanvas(idx);
+            appState.currentSourceCanvas = canvas;
+            appState.currentPreset = idx;
+            syncPresetButtons(idx);
+            audio.playKnobClick();
+            if (appState.studio) {
+              appState.studio.replaceActiveCardPhoto(canvas, PRESETS[idx].caption);
+            }
+          });
+        });
+
+        // Caption live edit
+        document.getElementById('input-caption').addEventListener('input', function (e) {
+          if (appState.studio) appState.studio.updateActiveCardCaption(e.target.value);
+        });
+
+        // Density buttons
+        document.querySelectorAll('.density-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const val = Number(btn.dataset.density);
+            appState.density = val;
+            syncDensityButtons(val);
+            audio.playKnobClick();
+            if (appState.studio) appState.studio.updateActiveCardParams();
+          });
+        });
+
+        // Line-width curve
+        document.getElementById('slider-gamma').addEventListener('input', function (e) {
+          const val = parseFloat(e.target.value);
+          appState.gamma = val;
+          syncGamma(val);
+          if (appState.studio) appState.studio.updateActiveCardParams();
+        });
+
+        // Contrast slider
+        document.getElementById('slider-contrast').addEventListener('input', function (e) {
+          const val = parseFloat(e.target.value);
+          appState.contrast = val;
+          document.getElementById('label-contrast').textContent = val.toFixed(2);
+          if (appState.studio) appState.studio.updateActiveCardParams();
+        });
+
+        // Collapsible Print Drawer
+        document.getElementById('btn-toggle-print').addEventListener('click', function () {
+          const drawer = document.getElementById('print-drawer');
+          const chev = document.getElementById('icon-print-chev');
+          const isHidden = drawer.classList.toggle('hidden');
+          drawer.classList.toggle('flex', !isHidden);
+          chev.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
+        });
+
+        document.getElementById('slider-width-mm').addEventListener('input', function (e) {
+          appState.widthMm = Number(e.target.value);
+          document.getElementById('label-width-mm').textContent = appState.widthMm + ' mm';
+        });
+
+        document.getElementById('slider-base-mm').addEventListener('input', function (e) {
+          appState.baseMm = parseFloat(e.target.value);
+          document.getElementById('label-base-mm').textContent = appState.baseMm.toFixed(1) + ' mm';
+        });
+
+        // Inspect Action Buttons
+        document.getElementById('btn-close-inspect').addEventListener('click', function () {
+          if (appState.studio) appState.studio.enterDeskMode(true);
+        });
+        document.getElementById('btn-store-rack').addEventListener('click', function () {
+          if (appState.studio) appState.studio.storeActiveCardWithArc();
+        });
+        document.getElementById('btn-next-shot').addEventListener('click', function () {
+          if (appState.studio) appState.studio.enterDeskMode(true);
+        });
+        document.getElementById('btn-export-3mf').addEventListener('click', function () {
+          const card = appState.studio ? appState.studio.getActiveCard() : null;
+          const src = card ? card.sourceCanvas : appState.currentSourceCanvas;
+          showToast('正在生成双色 .3MF 模型…');
+          setTimeout(function () {
+            download3MF({
+              sourceCanvas: src,
+              density: card ? card.density : appState.density,
+              gamma: card ? card.gamma : appState.gamma,
+              contrast: card ? card.contrast : appState.contrast,
+              widthMm: appState.widthMm,
+              baseMm: appState.baseMm
+            });
+            showToast('导出成功！可直接拖入切片软件多色打印');
+          }, 50);
+        });
+
+      }
+
+      /* =========================================================================
+         6. THREE.JS r128 WARM 3D DESK STUDIO ENGINE
+         ========================================================================= */
+      function initThreeStudio() {
+        if (typeof THREE === 'undefined') {
+          showToast('3D 引擎加载失败，请刷新重试');
+          return;
+        }
+
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xEDE5DA);
+        scene.fog = new THREE.Fog(0xEDE5DA, 18, 36);
+
+        const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 60);
+        camera.position.set(0, 4.5, 10.2);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.05;
+        container.innerHTML = '';
+        container.appendChild(renderer.domElement);
+
+        // Warm Afternoon Lighting
+        const hemiLight = new THREE.HemisphereLight(0xFFF8EE, 0xBFA68A, 0.72);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xFFF1DC, 2.05);
+        sunLight.position.set(-5.5, 7.6, 5.4);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = 26;
+        const d = 7.8;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0006;
+        scene.add(sunLight);
+
+        const fillLight = new THREE.DirectionalLight(0xE8EFF8, 0.32);
+        fillLight.position.set(6.5, 4.2, -2.5);
+        scene.add(fillLight);
+
+        // r128 treats hex material colours as linear; the palette here is sRGB.
+        // Convert each material once so blacks stay black and the orange stays orange.
+        function linearizeColors(root) {
+          root.traverse(function (o) {
+            if (!o.material) return;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(function (m) {
+              if (m.userData.linearized) return;
+              m.userData.linearized = true;
+              if (m.color && !m.map) m.color.convertSRGBToLinear();
+              if (m.emissive) m.emissive.convertSRGBToLinear();
+            });
+          });
+        }
+
+        // Procedural Textures (r128 sRGBEncoding)
+        function makeWoodTexture(baseHex, grainHex, blindStrips) {
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 512;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = baseHex;
+          ctx.fillRect(0, 0, 512, 512);
+          ctx.strokeStyle = grainHex;
+          for (let i = 0; i < 165; i++) {
+            ctx.globalAlpha = 0.045 + Math.random() * 0.085;
+            ctx.lineWidth = 1 + Math.random() * 3.2;
+            const y = Math.random() * 512;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.bezierCurveTo(170, y + (Math.random() - 0.5) * 16, 340, y + (Math.random() - 0.5) * 16, 512, y);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+          if (blindStrips) {
+            ctx.save();
+            ctx.translate(180, 90);
+            ctx.rotate(-0.35);
+            for (let j = 0; j < 6; j++) {
+              const g = ctx.createLinearGradient(0, j * 64, 0, j * 64 + 34);
+              g.addColorStop(0, 'rgba(255,247,232,0)');
+              g.addColorStop(0.5, 'rgba(255,247,232,0.16)');
+              g.addColorStop(1, 'rgba(255,247,232,0)');
+              ctx.fillStyle = g;
+              ctx.fillRect(-140, j * 64, 620, 34);
+            }
+            ctx.restore();
+          }
+          const tex = new THREE.CanvasTexture(c);
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(blindStrips ? 1 : 2, blindStrips ? 1 : 2);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        function makeWallTexture() {
+          const c = document.createElement('canvas');
+          c.width = 1024;
+          c.height = 1024;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#F3ECE1';
+          ctx.fillRect(0, 0, 1024, 1024);
+
+          // Fine matte cream plaster texture
+          for (let i = 0; i < 6500; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,253,248,0.22)' : 'rgba(176,160,140,0.07)';
+            ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
+          }
+
+          // Subtle diagonal Venetian blind afternoon sunlight strips
+          ctx.save();
+          ctx.translate(140, 110);
+          ctx.rotate(-0.22);
+          for (let i = 0; i < 8; i++) {
+            const g = ctx.createLinearGradient(0, i * 86, 0, i * 86 + 48);
+            g.addColorStop(0, 'rgba(255,249,235,0)');
+            g.addColorStop(0.5, 'rgba(255,250,238,0.38)');
+            g.addColorStop(1, 'rgba(255,249,235,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(-120, i * 86, 900, 48);
+          }
+          ctx.restore();
+
+          const tex = new THREE.CanvasTexture(c);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        function makeCaptionTexture(text) {
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 112;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#F3EFE7';
+          ctx.fillRect(0, 0, 512, 112);
+          if (text && text.trim()) {
+            ctx.fillStyle = '#4B433B';
+            ctx.font = '500 30px "Noto Serif SC", Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text.trim(), 256, 58);
+          }
+          const tex = new THREE.CanvasTexture(c);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        function makeBackStampTexture(serial) {
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 512;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#EFEBE2';
+          ctx.fillRect(0, 0, 512, 512);
+          ctx.strokeStyle = '#DDD5C8';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(36, 36, 440, 440);
+          ctx.fillStyle = '#B8AEA0';
+          ctx.font = '500 26px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('STRIPEFRAME · PLA', 256, 238);
+          ctx.font = '400 20px "JetBrains Mono", monospace';
+          ctx.fillText('EDITION NO.' + String(serial).padStart(2, '0'), 256, 278);
+          const tex = new THREE.CanvasTexture(c);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        // Shared Materials
+        const matIvoryPLA = new THREE.MeshStandardMaterial({ color: 0xF3EFE7, roughness: 0.82, metalness: 0.02 });
+        const matCharcoalPLA = new THREE.MeshStandardMaterial({ color: 0x1E1E21, roughness: 0.78, metalness: 0.04 });
+        const matWalnut = new THREE.MeshStandardMaterial({
+          map: makeWoodTexture('#6B4B33', '#49311F', false),
+          roughness: 0.68,
+          metalness: 0.03
+        });
+
+        // Warm Oak Wooden Desk
+        const deskMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(26, 0.6, 13),
+          new THREE.MeshStandardMaterial({
+            map: makeWoodTexture('#C9A882', '#9D7B55', true),
+            roughness: 0.75,
+            metalness: 0.02
+          })
+        );
+        deskMesh.position.set(0, -0.3, 0);
+        deskMesh.receiveShadow = true;
+        scene.add(deskMesh);
+
+        // Matte Cream Plaster Back Wall
+        const wallMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(28, 15),
+          new THREE.MeshStandardMaterial({ map: makeWallTexture(), roughness: 0.94, metalness: 0.0 })
+        );
+        wallMesh.position.set(0, 6.6, -3.5);
+        wallMesh.receiveShadow = true;
+        scene.add(wallMesh);
+
+        // Quiet Scale-Anchor Props (Far Back-Left: Ceramic Coffee Cup on Saucer + Wooden Pencil)
+        (function buildScaleProps() {
+          const props = new THREE.Group();
+          const matCeramic = new THREE.MeshStandardMaterial({ color: 0xECE5DA, roughness: 0.72, metalness: 0.02 });
+
+          // Ceramic saucer
+          const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.54, 0.06, 32), matCeramic);
+          saucer.position.set(-4.85, 0.03, -1.75);
+          saucer.castShadow = true;
+          saucer.receiveShadow = true;
+          props.add(saucer);
+
+          // Coffee cup
+          const cupGroup = new THREE.Group();
+          const cupBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.35, 0.72, 32), matCeramic);
+          cupBody.position.y = 0.40;
+          cupBody.castShadow = true;
+          cupBody.receiveShadow = true;
+          cupGroup.add(cupBody);
+
+          const coffee = new THREE.Mesh(
+            new THREE.CircleGeometry(0.37, 28),
+            new THREE.MeshStandardMaterial({ color: 0x332014, roughness: 0.25 })
+          );
+          coffee.rotation.x = -Math.PI / 2;
+          coffee.position.y = 0.72;
+          cupGroup.add(coffee);
+
+          const handle = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.05, 12, 24, Math.PI), matCeramic);
+          handle.position.set(0.39, 0.42, 0);
+          handle.rotation.z = -Math.PI / 2;
+          handle.castShadow = true;
+          cupGroup.add(handle);
+
+          cupGroup.position.set(-4.85, 0.04, -1.75);
+          cupGroup.rotation.y = 0.48;
+          props.add(cupGroup);
+
+          // Wooden pencil
+          const pencil = new THREE.Group();
+          const shaft = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.042, 0.042, 1.95, 6),
+            new THREE.MeshStandardMaterial({ color: 0xD7AB74, roughness: 0.72 })
+          );
+          shaft.rotation.z = Math.PI / 2;
+          shaft.castShadow = true;
+          pencil.add(shaft);
+
+          const woodTip = new THREE.Mesh(
+            new THREE.ConeGeometry(0.042, 0.22, 6),
+            new THREE.MeshStandardMaterial({ color: 0xE7CBA5, roughness: 0.82 })
+          );
+          woodTip.rotation.z = -Math.PI / 2;
+          woodTip.position.x = 1.08;
+          pencil.add(woodTip);
+
+          const graphite = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.08, 6), matCharcoalPLA);
+          graphite.rotation.z = -Math.PI / 2;
+          graphite.position.x = 1.17;
+          pencil.add(graphite);
+
+          const ferrule = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.044, 0.044, 0.12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xC6B89E, roughness: 0.42, metalness: 0.55 })
+          );
+          ferrule.rotation.z = Math.PI / 2;
+          ferrule.position.x = -1.02;
+          pencil.add(ferrule);
+
+          const eraser = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.043, 0.043, 0.12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xE09C8E, roughness: 0.85 })
+          );
+          eraser.rotation.z = Math.PI / 2;
+          eraser.position.x = -1.14;
+          pencil.add(eraser);
+
+          pencil.position.set(-2.95, 0.042, -1.95);
+          pencil.rotation.y = 0.24;
+          props.add(pencil);
+
+          scene.add(props);
+        })();
+
+        /* -----------------------------------------------------------------------
+           SOFT WARM ENVIRONMENT (gives the lens glass, chrome and PLA a real sheen)
+           ----------------------------------------------------------------------- */
+        (function warmEnvironment() {
+          if (!THREE.PMREMGenerator) return;
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 256;
+          const g = c.getContext('2d');
+          const grd = g.createLinearGradient(0, 0, 0, 256);
+          grd.addColorStop(0, '#5E5850');
+          grd.addColorStop(0.48, '#4A443D');
+          grd.addColorStop(0.52, '#3A2F26');
+          grd.addColorStop(1, '#1E1712');
+          g.fillStyle = grd;
+          g.fillRect(0, 0, 512, 256);
+          g.fillStyle = 'rgba(255,253,245,1)';
+          g.fillRect(70, 52, 70, 58);
+          g.fillRect(150, 52, 70, 58);
+          g.fillRect(330, 70, 120, 26);
+          const tex = new THREE.CanvasTexture(c);
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          tex.encoding = THREE.sRGBEncoding;
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          scene.environment = pmrem.fromEquirectangular(tex).texture;
+          tex.dispose();
+          pmrem.dispose();
+        })();
+
+        /* -----------------------------------------------------------------------
+           INSTANT CAMERA (LEFT SIDE OF DESK)
+           Wedge body with a sloped front, black lens block, flash, viewfinder,
+           shutter button on the front and the film slot in the lower lip.
+           ----------------------------------------------------------------------- */
+        const interactiveMeshes = [];
+        const cameraRig = new THREE.Group();
+        cameraRig.position.set(-2.75, 0, 0.72);
+        cameraRig.rotation.y = 0.34;
+        scene.add(cameraRig);
+
+        const ejectAnchor = new THREE.Object3D();
+        let shutterMesh = null;
+        let knobMesh = null;
+        let previewScreenMat = null;
+
+        function roundedPolyShape(points, radii) {
+          const shape = new THREE.Shape();
+          const n = points.length;
+          for (let i = 0; i < n; i++) {
+            const p = points[i];
+            const prev = points[(i - 1 + n) % n];
+            const next = points[(i + 1) % n];
+            const r = radii[i];
+            const l1 = Math.hypot(prev[0] - p[0], prev[1] - p[1]);
+            const l2 = Math.hypot(next[0] - p[0], next[1] - p[1]);
+            const ax = p[0] + (prev[0] - p[0]) / l1 * r;
+            const ay = p[1] + (prev[1] - p[1]) / l1 * r;
+            const bx = p[0] + (next[0] - p[0]) / l2 * r;
+            const by = p[1] + (next[1] - p[1]) / l2 * r;
+            if (i === 0) shape.moveTo(ax, ay); else shape.lineTo(ax, ay);
+            shape.quadraticCurveTo(p[0], p[1], bx, by);
+          }
+          shape.closePath();
+          return shape;
+        }
+
+        function roundedRectShape(w, h, r) {
+          return roundedPolyShape([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], [r, r, r, r]);
+        }
+
+        // Rounded slab: back face at z = 0, front face at z = depth, soft bevelled edges
+        function softSlab(w, h, depth, r, bevel) {
+          const geo = new THREE.ExtrudeGeometry(
+            roundedRectShape(w - bevel * 2, h - bevel * 2, Math.max(0.002, r - bevel)),
+            {
+              depth: Math.max(0.002, depth - bevel * 2),
+              bevelEnabled: true,
+              bevelThickness: bevel,
+              bevelSize: bevel,
+              bevelSegments: 4,
+              curveSegments: 12
+            }
+          );
+          geo.translate(0, 0, bevel);
+          return geo;
+        }
+
+        function makeFlashTexture() {
+          const c = document.createElement('canvas');
+          c.width = 256;
+          c.height = 128;
+          const g = c.getContext('2d');
+          const grd = g.createLinearGradient(0, 0, 0, 128);
+          grd.addColorStop(0, '#FFFDF7');
+          grd.addColorStop(1, '#E9E3D8');
+          g.fillStyle = grd;
+          g.fillRect(0, 0, 256, 128);
+          // Fresnel ridges
+          for (let x = 0; x < 256; x += 8) {
+            g.fillStyle = 'rgba(160,150,135,0.22)';
+            g.fillRect(x, 0, 2, 128);
+            g.fillStyle = 'rgba(255,255,255,0.7)';
+            g.fillRect(x + 3, 0, 2, 128);
+          }
+          const tex = new THREE.CanvasTexture(c);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        function makeBadgeTexture() {
+          const c = document.createElement('canvas');
+          c.width = 256;
+          c.height = 64;
+          const g = c.getContext('2d');
+          g.clearRect(0, 0, 256, 64);
+          g.fillStyle = '#8F8578';
+          g.font = '600 26px "JetBrains Mono", monospace';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText('STRIPE · 600', 128, 34);
+          const tex = new THREE.CanvasTexture(c);
+          tex.encoding = THREE.sRGBEncoding;
+          return tex;
+        }
+
+        (function buildInstantCamera() {
+          const matBody = new THREE.MeshStandardMaterial({ color: 0xF1ECE2, roughness: 0.46, metalness: 0.0 });
+          const matBlack = new THREE.MeshStandardMaterial({ color: 0x1C1B1A, roughness: 0.62, metalness: 0.0 });
+          const matGloss = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.28, metalness: 0.1 });
+          const matChrome = new THREE.MeshStandardMaterial({ color: 0xD9D4CB, roughness: 0.22, metalness: 0.9 });
+          const matGlass = new THREE.MeshStandardMaterial({ color: 0x0B1220, roughness: 0.04, metalness: 0.35 });
+          const matTangerine = new THREE.MeshStandardMaterial({ color: 0xE85D2A, roughness: 0.38, metalness: 0.0 });
+
+          const markBody = function (mesh) {
+            mesh.userData = { type: 'cameraBody' };
+            interactiveMeshes.push(mesh);
+          };
+
+          // Wedge body: side profile (z, y) extruded across the width, every edge rounded
+          const B = 0.06;
+          const profile = [[-0.86, 0.0], [0.92, 0.0], [0.92, 0.42], [0.50, 1.62], [-0.86, 1.62]];
+          const bodyGeo = new THREE.ExtrudeGeometry(
+            roundedPolyShape(profile, [0.05, 0.07, 0.10, 0.14, 0.18]),
+            { depth: 2.0, bevelEnabled: true, bevelThickness: B, bevelSize: B, bevelSegments: 5, curveSegments: 14 }
+          );
+          bodyGeo.translate(0, B, -1.0);
+          bodyGeo.rotateY(-Math.PI / 2);
+          const body = new THREE.Mesh(bodyGeo, matBody);
+          body.castShadow = true;
+          body.receiveShadow = true;
+          cameraRig.add(body);
+          markBody(body);
+
+          // Thin dark seam where the shell halves meet
+          const seam = new THREE.Mesh(new THREE.BoxGeometry(2.13, 0.012, 1.86), matBlack);
+          seam.position.set(0, 0.5, 0.02);
+          cameraRig.add(seam);
+
+          // Faceplate frame on the sloped front: local +Z faces out of the slope
+          const slopeAngle = Math.atan2(0.42, 1.20);
+          const face = new THREE.Group();
+          face.position.set(0, 0.42 + 0.60 + B + 0.3303 * B, 0.71 + 0.9439 * B);
+          face.rotation.x = -slopeAngle;
+          cameraRig.add(face);
+
+          // Black lens block
+          const lensBlock = new THREE.Mesh(softSlab(0.86, 0.86, 0.11, 0.15, 0.03), matBlack);
+          lensBlock.position.set(0, 0.07, -0.01);
+          lensBlock.castShadow = true;
+          face.add(lensBlock);
+          markBody(lensBlock);
+
+          // Lens barrel, chrome trim ring, glass and iris
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.34, 0.12, 56), matGloss);
+          barrel.rotation.x = Math.PI / 2;
+          barrel.position.set(0, 0.07, 0.16);
+          barrel.castShadow = true;
+          face.add(barrel);
+          markBody(barrel);
+
+          const trim = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.02, 14, 56), matChrome);
+          trim.position.set(0, 0.07, 0.222);
+          face.add(trim);
+
+          const glass = new THREE.Mesh(new THREE.CircleGeometry(0.262, 56), matGlass);
+          glass.position.set(0, 0.07, 0.221);
+          face.add(glass);
+          markBody(glass);
+
+          const iris = new THREE.Mesh(
+            new THREE.RingGeometry(0.075, 0.15, 48),
+            new THREE.MeshStandardMaterial({ color: 0x1A2430, roughness: 0.15, metalness: 0.5 })
+          );
+          iris.position.set(0, 0.07, 0.223);
+          face.add(iris);
+
+          const glint = new THREE.Mesh(
+            new THREE.CircleGeometry(0.04, 24),
+            new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.55 })
+          );
+          glint.position.set(-0.1, 0.18, 0.225);
+          face.add(glint);
+          const glint2 = new THREE.Mesh(
+            new THREE.CircleGeometry(0.016, 16),
+            new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.4 })
+          );
+          glint2.position.set(0.09, -0.03, 0.225);
+          face.add(glint2);
+
+          // Flash window (upper left)
+          const flashFrame = new THREE.Mesh(softSlab(0.52, 0.3, 0.04, 0.06, 0.012), matBlack);
+          flashFrame.position.set(-0.71, 0.3, 0);
+          face.add(flashFrame);
+          markBody(flashFrame);
+          const flashLens = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.45, 0.23),
+            new THREE.MeshStandardMaterial({ map: makeFlashTexture(), roughness: 0.3, emissive: 0x2A2520 })
+          );
+          flashLens.position.set(-0.71, 0.3, 0.042);
+          face.add(flashLens);
+          markBody(flashLens);
+
+          // Viewfinder window (upper right) — shows the photo that will be printed
+          const vfFrame = new THREE.Mesh(softSlab(0.38, 0.3, 0.04, 0.07, 0.012), matBlack);
+          vfFrame.position.set(0.72, 0.3, 0);
+          face.add(vfFrame);
+          markBody(vfFrame);
+          previewScreenMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.2, emissive: 0xFFFFFF, emissiveIntensity: 0.12 });
+          const vfScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.21), previewScreenMat);
+          vfScreen.position.set(0.72, 0.3, 0.042);
+          face.add(vfScreen);
+          markBody(vfScreen);
+
+          // Shutter button (lower left), sits in a dark collar
+          const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.165, 0.035, 40), matBlack);
+          collar.rotation.x = Math.PI / 2;
+          collar.position.set(-0.72, -0.3, 0.017);
+          face.add(collar);
+          shutterMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.122, 0.09, 40), matTangerine);
+          shutterMesh.rotation.x = Math.PI / 2;
+          shutterMesh.position.set(-0.72, -0.3, 0.075);
+          shutterMesh.castShadow = true;
+          shutterMesh.userData = { type: 'shutter', baseZ: 0.075 };
+          face.add(shutterMesh);
+          interactiveMeshes.push(shutterMesh);
+
+          // Colour stripe running down from the lens block to the film slot
+          const bandColors = [0xE85D2A, 0xE9A23B, 0x6F9A86];
+          for (let i = 0; i < 3; i++) {
+            const band = new THREE.Mesh(
+              new THREE.BoxGeometry(0.06, 0.2, 0.01),
+              new THREE.MeshStandardMaterial({ color: bandColors[i], roughness: 0.42 })
+            );
+            band.position.set(-0.064 + i * 0.064, -0.47, 0.004);
+            face.add(band);
+          }
+
+          // Small badge (lower right)
+          const badge = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.5, 0.125),
+            new THREE.MeshBasicMaterial({ map: makeBadgeTexture(), transparent: true })
+          );
+          badge.position.set(0.7, -0.3, 0.003);
+          face.add(badge);
+
+          // Lower lip: black film door with the eject slot
+          const door = new THREE.Mesh(softSlab(1.9, 0.32, 0.03, 0.05, 0.01), matBlack);
+          door.position.set(0, 0.26, 0.975);
+          cameraRig.add(door);
+          markBody(door);
+          for (let i = 0; i < 3; i++) {
+            const band = new THREE.Mesh(
+              new THREE.BoxGeometry(0.06, 0.1, 0.01),
+              new THREE.MeshStandardMaterial({ color: bandColors[i], roughness: 0.42 })
+            );
+            band.position.set(-0.064 + i * 0.064, 0.36, 1.007);
+            cameraRig.add(band);
+          }
+          const slot = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.045, 0.02), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+          slot.position.set(0, 0.22, 1.0);
+          cameraRig.add(slot);
+          const slotLip = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.012, 0.02), matGloss);
+          slotLip.position.set(0, 0.19, 1.008);
+          cameraRig.add(slotLip);
+          ejectAnchor.position.set(0, 0.22, 1.0);
+          cameraRig.add(ejectAnchor);
+
+          // Side dial (cycles line density)
+          knobMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 32), matBlack);
+          knobMesh.rotation.z = Math.PI / 2;
+          knobMesh.position.set(1.12, 0.95, -0.25);
+          knobMesh.castShadow = true;
+          knobMesh.userData = { type: 'knob' };
+          cameraRig.add(knobMesh);
+          interactiveMeshes.push(knobMesh);
+          const knobRim = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), matChrome);
+          knobRim.rotation.y = Math.PI / 2;
+          knobRim.position.set(1.17, 0.95, -0.25);
+          cameraRig.add(knobRim);
+          // knob local -Y faces outward after the 90° roll
+          const notch = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.02, 0.12), matTangerine);
+          notch.position.set(0, -0.055, 0.08);
+          knobMesh.add(notch);
+
+          // Strap lug on the left side
+          const lug = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 10, 24), matChrome);
+          lug.rotation.y = Math.PI / 2;
+          lug.position.set(-1.08, 1.32, -0.55);
+          cameraRig.add(lug);
+        })();
+
+        /* -----------------------------------------------------------------------
+           WALNUT WOOD SLOTTED ALBUM RACK (RIGHT SIDE OF DESK)
+           ----------------------------------------------------------------------- */
+        const rackGroup = new THREE.Group();
+        rackGroup.position.set(2.82, 0, 0.52);
+        rackGroup.rotation.y = -0.34;
+        scene.add(rackGroup);
+
+        (function buildWalnutRack() {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.16, 2.75), matWalnut);
+          base.position.set(0, 0.08, 0);
+          base.castShadow = true;
+          base.receiveShadow = true;
+          rackGroup.add(base);
+
+          const railL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 2.75), matWalnut);
+          railL.position.set(-1.0, 0.32, 0);
+          railL.castShadow = true;
+          rackGroup.add(railL);
+
+          const railR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 2.75), matWalnut);
+          railR.position.set(1.0, 0.32, 0);
+          railR.castShadow = true;
+          rackGroup.add(railR);
+
+          const backStop = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.64, 0.14), matWalnut);
+          backStop.position.set(0, 0.40, -1.30);
+          backStop.castShadow = true;
+          rackGroup.add(backStop);
+
+          // Decorative wooden slot grooves on tray
+          const grooveMat = new THREE.MeshStandardMaterial({ color: 0x3D2819, roughness: 0.9 });
+          for (let i = 0; i < 6; i++) {
+            const groove = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.02, 0.045), grooveMat);
+            groove.position.set(0, 0.165, 0.92 - i * 0.38);
+            rackGroup.add(groove);
+          }
+        })();
+
+        /* -----------------------------------------------------------------------
+           WHITE-FRAMED STRIPE PORTRAIT CARD
+           Vertical lines, one constant height, tone = line width (see STRIPE).
+           The print animation reveals the lines column by column in the order a
+           nozzle would draw them (snake: up, down, up …).
+           ----------------------------------------------------------------------- */
+        const FRAME_W = 1.64;
+        const FRAME_H = 1.96;
+        const INNER_W = 1.38;
+        const INNER_H = 1.38;
+        const INNER_Y_OFF = 0.15;
+        const STRIPE_H = 0.0075;  // one black layer, identical for every line
+        const BORDER_H = 0.016;   // white border two layers proud
+        const VIEW_ROWS = 110;
+
+        // Shared shader hook: discard fragments the nozzle hasn't reached yet
+        const printRevealHook = function (shader) {
+          shader.uniforms.uPrint = this.userData.printUniform;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float aPrint;\nvarying float vPrint;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPrint = aPrint;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform float uPrint;\nvarying float vPrint;')
+            .replace('#include <clipping_planes_fragment>', 'if (vPrint > uPrint) discard;\n#include <clipping_planes_fragment>');
+        };
+
+        const matNozzleMetal = new THREE.MeshStandardMaterial({ color: 0xC9A15A, roughness: 0.3, metalness: 0.85 });
+        const matNozzleBlock = new THREE.MeshStandardMaterial({ color: 0x3A3A3C, roughness: 0.4, metalness: 0.6 });
+        const matNozzleGlow = new THREE.MeshBasicMaterial({ color: 0xFF7A3D });
+
+        class PortraitCard {
+          constructor(cfg) {
+            this.sourceCanvas = cfg.sourceCanvas;
+            this.caption = cfg.caption || '';
+            this.density = cfg.density || 75;
+            this.gamma = cfg.gamma || 1.8;
+            this.contrast = cfg.contrast || 1.30;
+            this.serial = cfg.serial || 1;
+
+            this.group = new THREE.Group();
+            this.developProgress = 1.0;
+            this.printUniform = { value: 1e6 };
+            this.printTotal = this.density;
+            this.layoutMeta = null;
+            this.stripeMesh = null;
+            this.captionMesh = null;
+            this.hitMesh = null;
+            this.arcAnim = null;
+
+            this.stripeMat = new THREE.MeshStandardMaterial({ color: 0x1B1B1E, roughness: 0.5, metalness: 0.0 });
+            this.stripeMat.userData.printUniform = this.printUniform;
+            this.stripeMat.onBeforeCompile = printRevealHook;
+
+            this.buildFrame();
+            this.buildNozzle();
+            this.rebuildStripes();
+            linearizeColors(this.group);
+          }
+
+          buildFrame() {
+            const backPlate = new THREE.Mesh(new THREE.BoxGeometry(FRAME_W, FRAME_H, 0.044), matIvoryPLA);
+            backPlate.position.z = -0.022;
+            backPlate.castShadow = true;
+            backPlate.receiveShadow = true;
+            this.group.add(backPlate);
+
+            const backStamp = new THREE.Mesh(
+              new THREE.PlaneGeometry(FRAME_W * 0.92, FRAME_H * 0.92),
+              new THREE.MeshStandardMaterial({ map: makeBackStampTexture(this.serial), roughness: 0.88 })
+            );
+            backStamp.position.z = -0.046;
+            backStamp.rotation.y = Math.PI;
+            this.group.add(backStamp);
+
+            const wallZ = BORDER_H * 0.5;
+            const sideW = (FRAME_W - INNER_W) * 0.5;
+            const topH = (FRAME_H - INNER_H) * 0.5 - INNER_Y_OFF;
+            const botH = (FRAME_H - INNER_H) * 0.5 + INNER_Y_OFF;
+
+            const topW = new THREE.Mesh(new THREE.BoxGeometry(FRAME_W, topH, BORDER_H), matIvoryPLA);
+            topW.position.set(0, FRAME_H * 0.5 - topH * 0.5, wallZ);
+            topW.receiveShadow = true;
+            this.group.add(topW);
+
+            const botW = new THREE.Mesh(new THREE.BoxGeometry(FRAME_W, botH, BORDER_H), matIvoryPLA);
+            botW.position.set(0, -FRAME_H * 0.5 + botH * 0.5, wallZ);
+            botW.receiveShadow = true;
+            this.group.add(botW);
+
+            const leftW = new THREE.Mesh(new THREE.BoxGeometry(sideW, INNER_H, BORDER_H), matIvoryPLA);
+            leftW.position.set(-FRAME_W * 0.5 + sideW * 0.5, INNER_Y_OFF, wallZ);
+            leftW.receiveShadow = true;
+            this.group.add(leftW);
+
+            const rightW = new THREE.Mesh(new THREE.BoxGeometry(sideW, INNER_H, BORDER_H), matIvoryPLA);
+            rightW.position.set(FRAME_W * 0.5 - sideW * 0.5, INNER_Y_OFF, wallZ);
+            rightW.receiveShadow = true;
+            this.group.add(rightW);
+
+            this.captionMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(FRAME_W * 0.88, botH * 0.72),
+              new THREE.MeshStandardMaterial({ map: makeCaptionTexture(this.caption), roughness: 0.85 })
+            );
+            this.captionMesh.position.set(0, -FRAME_H * 0.5 + botH * 0.5, BORDER_H + 0.001);
+            this.group.add(this.captionMesh);
+
+            this.hitMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(FRAME_W, FRAME_H, 0.14),
+              new THREE.MeshBasicMaterial({ visible: false })
+            );
+            this.hitMesh.userData = { type: 'card', cardRef: this };
+            this.group.add(this.hitMesh);
+          }
+
+          // Small hot-end that rides over the card while it prints
+          buildNozzle() {
+            const n = new THREE.Group();
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.06, 20), matNozzleMetal);
+            tip.rotation.x = -Math.PI / 2;
+            tip.position.z = 0.045;
+            n.add(tip);
+            const block = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.06), matNozzleBlock);
+            block.position.z = 0.105;
+            n.add(block);
+            const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 20), matNozzleBlock);
+            fin.rotation.x = Math.PI / 2;
+            fin.position.z = 0.175;
+            n.add(fin);
+            const glow = new THREE.Mesh(new THREE.SphereGeometry(0.008, 12, 8), matNozzleGlow);
+            glow.position.z = 0.014;
+            n.add(glow);
+            n.visible = false;
+            this.nozzle = n;
+            this.group.add(n);
+          }
+
+          updateCaption(text) {
+            this.caption = text;
+            if (this.captionMesh.material.map) this.captionMesh.material.map.dispose();
+            this.captionMesh.material.map = makeCaptionTexture(text);
+            this.captionMesh.material.needsUpdate = true;
+          }
+
+          rebuildStripes() {
+            if (this.stripeMesh) {
+              this.group.remove(this.stripeMesh);
+              this.stripeMesh.geometry.dispose();
+              this.stripeMesh = null;
+            }
+            const model = computeStripeColumns(this.sourceCanvas, this.density, VIEW_ROWS, this.contrast, this.gamma);
+            const built = buildStripeOutlines(model, { cx: 0, cy: INNER_Y_OFF, w: INNER_W, h: INNER_H, capSteps: 5 });
+            this.layoutMeta = built.meta;
+            this.printTotal = this.density;
+            this.stripeMesh = new THREE.Mesh(buildStripeBufferGeometry(built.outlines, STRIPE_H), this.stripeMat);
+            this.stripeMesh.receiveShadow = true;
+            this.group.add(this.stripeMesh);
+            this.applyDevelopProgress(this.developProgress);
+          }
+
+          applyDevelopProgress(progress) {
+            this.developProgress = progress;
+            const printing = progress > 0 && progress < 1;
+            this.printUniform.value = progress >= 1 ? 1e6 : progress * this.printTotal;
+            this.nozzle.visible = printing;
+            if (printing && this.layoutMeta) {
+              const m = this.layoutMeta;
+              const p = progress * this.printTotal;
+              const ci = Math.min(m.cols - 1, Math.floor(p));
+              const f = p - ci;
+              const t = ci % 2 === 0 ? f : 1 - f;
+              this.nozzle.position.set(m.x0 + (ci + 0.5) * m.pitch, m.pathStart + t * m.pathLen, STRIPE_H);
+            }
+          }
+        }
+
+        /* -----------------------------------------------------------------------
+           SCENE STATE, RACK LAYOUT & CAMERA TRANSITIONS
+           ----------------------------------------------------------------------- */
+        const rackCards = [];
+        let activeCard = null;
+        let hoveredRackCard = null;
+
+        const camPosTarget = new THREE.Vector3(0, 4.5, 10.2);
+        const camLookTarget = new THREE.Vector3(0, 1.05, 0);
+        const camLookCurrent = new THREE.Vector3(0, 1.05, 0);
+
+        const mouseNDC = new THREE.Vector2(0, 0);
+        let isDraggingInspect = false;
+        let dragPrev = { x: 0, y: 0 };
+        let inspectRotTarget = { x: -0.05, y: 0.16 };
+        let inspectVel = { x: 0, y: 0 };
+
+        let ejectTimer = 0;
+        let shutterPress = 0;
+        let shutterHeld = false;
+        let knobRotTarget = 0;
+        let printStarted = false;
+        let printFinished = false;
+        // Eject + print timeline (seconds)
+        const EJECT_SLIDE = 0.9;
+        const PRINT_START = 0.75;
+        const PRINT_DUR = 2.6;
+        const EJECT_END = PRINT_START + PRINT_DUR + 0.45;
+
+        function setCameraPreview(canvas) {
+          if (previewScreenMat.map) previewScreenMat.map.dispose();
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.encoding = THREE.sRGBEncoding;
+          previewScreenMat.map = tex;
+          previewScreenMat.needsUpdate = true;
+        }
+
+        function getRackSlot(idx, total) {
+          rackGroup.updateMatrixWorld(true);
+          const spacing = Math.min(0.38, 2.05 / Math.max(1, total));
+          const zLocal = 0.88 - idx * spacing;
+          const pos = new THREE.Vector3(0, 1.12, zLocal).applyMatrix4(rackGroup.matrixWorld);
+          const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.22, rackGroup.rotation.y, 0, 'YXZ'));
+          return { pos: pos, quat: quat };
+        }
+
+        function reflowRack(instant) {
+          for (let i = 0; i < rackCards.length; i++) {
+            const c = rackCards[i];
+            const slot = getRackSlot(i, rackCards.length);
+            c.rackPos = slot.pos;
+            c.rackQuat = slot.quat;
+            if (instant) {
+              c.group.position.copy(slot.pos);
+              c.group.quaternion.copy(slot.quat);
+            }
+          }
+        }
+
+        function addCardToRack(card, instant, withArc) {
+          if (card.developProgress < 1) card.applyDevelopProgress(1);
+          if (rackCards.indexOf(card) === -1) {
+            rackCards.push(card);
+          }
+          if (interactiveMeshes.indexOf(card.hitMesh) === -1) {
+            interactiveMeshes.push(card.hitMesh);
+          }
+          reflowRack(instant);
+          if (withArc) {
+            card.arcAnim = {
+              t: 0,
+              duration: 0.72,
+              startPos: card.group.position.clone(),
+              startQuat: card.group.quaternion.clone(),
+              startScale: card.group.scale.clone()
+            };
+          }
+        }
+
+        // Pre-populate 3 rich artistic 3D stripe portraits in the walnut rack
+        for (let i = 0; i < 3; i++) {
+          const card = new PortraitCard({
+            sourceCanvas: createPresetCanvas(i),
+            caption: PRESETS[i].caption,
+            density: 75,
+            gamma: 1.8,
+            contrast: 1.30,
+            serial: appState.serialCounter++
+          });
+          scene.add(card.group);
+          addCardToRack(card, true, false);
+        }
+        setCameraPreview(appState.currentSourceCanvas);
+
+        function enterDeskMode(storeCurrent) {
+          audio.stopPrint();
+          if (activeCard) {
+            if (storeCurrent) {
+              addCardToRack(activeCard, false, false);
+            } else {
+              addCardToRack(activeCard, false, false);
+            }
+            activeCard = null;
+          }
+          appState.mode = 'desk';
+          camPosTarget.set(0, 4.5, 10.2);
+          camLookTarget.set(0, 1.05, 0);
+          updateModeUI();
+        }
+
+        function storeActiveCardWithArc() {
+          if (!activeCard) {
+            enterDeskMode(false);
+            return;
+          }
+          const card = activeCard;
+          activeCard = null;
+          addCardToRack(card, false, true);
+          appState.mode = 'desk';
+          camPosTarget.set(0, 4.5, 10.2);
+          camLookTarget.set(0, 1.05, 0);
+          updateModeUI();
+          showToast('已沿抛物线收进胡桃木相册架');
+        }
+
+        function syncInspectIndex() {
+          const el = document.getElementById('inspect-index');
+          if (!el || !activeCard) return;
+          const idx = rackCards.indexOf(activeCard);
+          const total = idx === -1 ? rackCards.length + 1 : rackCards.length;
+          const pos = idx === -1 ? total : idx + 1;
+          el.textContent = total > 1 ? ('· ' + pos + ' / ' + total) : '';
+        }
+
+        // The card keeps its slot in the rack while you look at it, so the rack order
+        // stays stable and you can flip through it with the wheel / trackpad.
+        function enterInspectMode(card) {
+          if (activeCard && activeCard !== card) {
+            addCardToRack(activeCard, false, false);
+          }
+          if (card.developProgress < 1) card.applyDevelopProgress(1);
+          card.arcAnim = null;
+          activeCard = card;
+          appState.mode = 'inspect';
+          inspectRotTarget = { x: -0.04, y: 0.16 };
+          inspectVel = { x: 0, y: 0 };
+
+          // Offset camera slightly so card sits cleanly to the left of right floating receipt
+          const isNarrow = window.innerWidth < 768;
+          camPosTarget.set(isNarrow ? 0 : -0.55, 2.38, isNarrow ? 6.6 : 6.0);
+          camLookTarget.set(isNarrow ? 0 : 0.38, 1.98, 1.5);
+
+          // Sync inspect panel fields
+          document.getElementById('inspect-serial').textContent = String(card.serial).padStart(2, '0');
+          document.getElementById('input-caption').value = card.caption;
+          appState.density = card.density;
+          appState.gamma = card.gamma;
+          appState.contrast = card.contrast;
+          syncDensityButtons(card.density);
+          syncGamma(card.gamma);
+          document.getElementById('slider-contrast').value = card.contrast;
+          document.getElementById('label-contrast').textContent = card.contrast.toFixed(2);
+          syncInspectIndex();
+          updateModeUI();
+        }
+
+        function switchInspect(dir) {
+          if (appState.mode !== 'inspect' || !activeCard) return;
+          if (rackCards.indexOf(activeCard) === -1) addCardToRack(activeCard, false, false);
+          const n = rackCards.length;
+          if (n < 2) {
+            showToast('木架里只有这一张');
+            return;
+          }
+          const idx = rackCards.indexOf(activeCard);
+          const next = rackCards[(idx + dir + n) % n];
+          activeCard = null; // previous card glides back into its slot
+          audio.playFlip();
+          enterInspectMode(next);
+        }
+
+        function triggerShoot() {
+          if (appState.mode === 'ejecting') return;
+          if (activeCard) {
+            addCardToRack(activeCard, false, false);
+            activeCard = null;
+          }
+
+          appState.mode = 'ejecting';
+          ejectTimer = 0;
+          shutterPress = 1.0;
+          printStarted = false;
+          printFinished = false;
+          audio.playShutter();
+          setTimeout(function () { audio.playEject(EJECT_SLIDE); }, 150);
+
+          const flash = document.getElementById('flash-overlay');
+          flash.style.opacity = '0.62';
+          setTimeout(function () { flash.style.opacity = '0'; }, 120);
+
+          const defaultCap = appState.currentPreset !== null
+            ? PRESETS[appState.currentPreset].caption
+            : (new Date().toISOString().slice(0, 10) + ' · 纪念');
+
+          const card = new PortraitCard({
+            sourceCanvas: appState.currentSourceCanvas,
+            caption: defaultCap,
+            density: appState.density,
+            gamma: appState.gamma,
+            contrast: appState.contrast,
+            serial: appState.serialCounter++
+          });
+          card.applyDevelopProgress(0.0);
+
+          cameraRig.updateMatrixWorld(true);
+          const slotWorld = new THREE.Vector3();
+          ejectAnchor.getWorldPosition(slotWorld);
+          card.group.position.copy(slotWorld);
+          card.group.rotation.set(-Math.PI / 2, cameraRig.rotation.y, 0, 'YXZ');
+          card.group.scale.setScalar(0.84);
+          scene.add(card.group);
+
+          activeCard = card;
+          // Frame the spot where the card will lie while it prints
+          const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(cameraRig.quaternion);
+          const printSpot = slotWorld.clone().addScaledVector(fwd, 1.48);
+          camLookTarget.copy(printSpot).addScaledVector(fwd, -0.35);
+          camPosTarget.copy(printSpot).add(new THREE.Vector3(0.35, 3.1, 0)).addScaledVector(fwd, 2.3);
+          updateModeUI();
+        }
+
+        /* -----------------------------------------------------------------------
+           3D RAYCASTING & POINTER INTERACTION
+           ----------------------------------------------------------------------- */
+        const raycaster = new THREE.Raycaster();
+
+        function setPointerNDC(e) {
+          const cx = e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX;
+          const cy = e.touches && e.touches[0] ? e.touches[0].clientY : e.clientY;
+          mouseNDC.x = (cx / window.innerWidth) * 2 - 1;
+          mouseNDC.y = -(cy / window.innerHeight) * 2 + 1;
+        }
+
+        // Desk objects act on a real click: press and release on the same thing,
+        // quickly and without dragging. Holding the button down does nothing.
+        const CLICK_MAX_MS = 450;
+        const CLICK_MAX_MOVE = 6;
+        let pressInfo = null;
+
+        function pickDesk(e) {
+          setPointerNDC(e);
+          raycaster.setFromCamera(mouseNDC, camera);
+          const hits = raycaster.intersectObjects(interactiveMeshes, false);
+          return hits.length > 0 ? hits[0].object : null;
+        }
+
+        function sameTarget(a, b) {
+          if (!a || !b) return false;
+          if (a === b) return true;
+          const ua = a.userData, ub = b.userData;
+          if (ua.type === 'cameraBody' && ub.type === 'cameraBody') return true;
+          return ua.type === 'card' && ub.type === 'card' && ua.cardRef === ub.cardRef;
+        }
+
+        function activateDeskObject(u) {
+          if (u.type === 'shutter') {
+            triggerShoot();
+          } else if (u.type === 'knob') {
+            audio.playKnobClick();
+            const order = [86, 75, 60];
+            const labels = { 86: '细腻 (86 条)', 75: '标准 (75 条)', 60: '复古 (60 条)' };
+            const next = order[(order.indexOf(appState.density) + 1) % order.length];
+            appState.density = next;
+            knobRotTarget += Math.PI * 0.66;
+            syncDensityButtons(next);
+            showToast('机身旋钮已切换条纹密度：' + labels[next]);
+          } else if (u.type === 'cameraBody') {
+            audio.playKnobClick();
+            document.getElementById('file-input').click();
+          } else if (u.type === 'card' && u.cardRef) {
+            audio.playWoodTap();
+            enterInspectMode(u.cardRef);
+          }
+        }
+
+        renderer.domElement.addEventListener('pointerdown', function (e) {
+          setPointerNDC(e);
+          if (appState.mode === 'inspect') {
+            isDraggingInspect = true;
+            dragPrev = { x: e.clientX, y: e.clientY };
+            inspectVel = { x: 0, y: 0 };
+            renderer.domElement.style.cursor = 'grabbing';
+            return;
+          }
+          if (appState.mode !== 'desk') return;
+          const obj = pickDesk(e);
+          if (!obj) return;
+          pressInfo = { obj: obj, x: e.clientX, y: e.clientY, t: performance.now() };
+          if (obj.userData.type === 'shutter') shutterHeld = true;
+        });
+
+        window.addEventListener('pointerup', function (e) {
+          isDraggingInspect = false;
+          shutterHeld = false;
+          if (appState.mode === 'inspect') renderer.domElement.style.cursor = 'grab';
+          const p = pressInfo;
+          pressInfo = null;
+          if (!p || appState.mode !== 'desk') return;
+          const held = performance.now() - p.t;
+          const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+          if (held > CLICK_MAX_MS || moved > CLICK_MAX_MOVE) return;
+          const obj = pickDesk(e);
+          if (sameTarget(obj, p.obj)) activateDeskObject(obj.userData);
+        });
+
+        window.addEventListener('pointercancel', function () {
+          pressInfo = null;
+          shutterHeld = false;
+          isDraggingInspect = false;
+        });
+
+        // Inspect: mouse wheel or a two-finger trackpad swipe flips to the neighbouring card.
+        // One gesture = one card: after a flip we wait for the wheel stream (incl. momentum) to go quiet.
+        let wheelAccum = 0;
+        let wheelLocked = false;
+        let wheelQuietTimer = null;
+        renderer.domElement.addEventListener('wheel', function (e) {
+          if (appState.mode !== 'inspect') return;
+          e.preventDefault();
+          const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 400 : 1);
+          const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
+          clearTimeout(wheelQuietTimer);
+          wheelQuietTimer = setTimeout(function () {
+            wheelLocked = false;
+            wheelAccum = 0;
+          }, 170);
+          if (wheelLocked) return;
+          wheelAccum += d;
+          if (Math.abs(wheelAccum) >= 40) {
+            switchInspect(wheelAccum > 0 ? 1 : -1);
+            wheelLocked = true;
+            wheelAccum = 0;
+          }
+        }, { passive: false });
+
+        window.addEventListener('keydown', function (e) {
+          if (appState.mode !== 'inspect') return;
+          const tag = (e.target && e.target.tagName) || '';
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          if (e.key === 'ArrowRight') { e.preventDefault(); switchInspect(1); }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); switchInspect(-1); }
+        });
+
+        window.addEventListener('pointermove', function (e) {
+          setPointerNDC(e);
+          if (isDraggingInspect && appState.mode === 'inspect') {
+            const dx = e.clientX - dragPrev.x;
+            const dy = e.clientY - dragPrev.y;
+            dragPrev = { x: e.clientX, y: e.clientY };
+            inspectVel.y = dx * 0.0085;
+            inspectVel.x = dy * 0.0075;
+            inspectRotTarget.y += inspectVel.y;
+            inspectRotTarget.x = Math.max(-1.25, Math.min(1.25, inspectRotTarget.x + inspectVel.x));
+            return;
+          }
+
+          if (appState.mode === 'desk') {
+            raycaster.setFromCamera(mouseNDC, camera);
+            const hits = raycaster.intersectObjects(interactiveMeshes, false);
+            if (hits.length > 0) {
+              renderer.domElement.style.cursor = 'pointer';
+              const u = hits[0].object.userData;
+              if (u.type === 'card' && u.cardRef && u.cardRef !== hoveredRackCard) {
+                hoveredRackCard = u.cardRef;
+                audio.playWoodTap();
+              } else if (u.type !== 'card') {
+                hoveredRackCard = null;
+              }
+            } else {
+              renderer.domElement.style.cursor = 'default';
+              hoveredRackCard = null;
+            }
+          } else if (appState.mode === 'inspect') {
+            renderer.domElement.style.cursor = isDraggingInspect ? 'grabbing' : 'grab';
+          } else {
+            renderer.domElement.style.cursor = 'default';
+          }
+        });
+
+        window.addEventListener('resize', function () {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Expose studio hooks to UI bindings
+        appState.studio = {
+          setCameraPreview: setCameraPreview,
+          triggerShoot: triggerShoot,
+          enterDeskMode: enterDeskMode,
+          storeActiveCardWithArc: storeActiveCardWithArc,
+          getActiveCard: function () { return activeCard; },
+          onPhotoLoaded: function (canvas, presetIdx) {
+            setCameraPreview(canvas);
+            if (appState.mode === 'inspect' && activeCard) {
+              activeCard.sourceCanvas = canvas;
+              activeCard.rebuildStripes();
+              showToast('已实时更新掌心照片');
+            } else {
+              showToast('照片已装入拍立得，正在咔嚓出片…');
+              triggerShoot();
+            }
+          },
+          replaceActiveCardPhoto: function (canvas, caption) {
+            setCameraPreview(canvas);
+            if (activeCard) {
+              activeCard.sourceCanvas = canvas;
+              activeCard.updateCaption(caption);
+              document.getElementById('input-caption').value = caption;
+              activeCard.rebuildStripes();
+            }
+          },
+          updateActiveCardCaption: function (text) {
+            if (activeCard) activeCard.updateCaption(text);
+          },
+          updateActiveCardParams: function () {
+            if (activeCard) {
+              activeCard.density = appState.density;
+              activeCard.gamma = appState.gamma;
+              activeCard.contrast = appState.contrast;
+              activeCard.rebuildStripes();
+            }
+          }
+        };
+
+        /* -----------------------------------------------------------------------
+           MAIN 60FPS ANIMATION LOOP
+           ----------------------------------------------------------------------- */
+        const clock = new THREE.Clock();
+
+        function animate() {
+          requestAnimationFrame(animate);
+          const dt = Math.min(clock.getDelta(), 0.05);
+          const elapsed = clock.getElapsedTime();
+
+          // Shutter mechanical spring rebound
+          if (shutterMesh) {
+            if (shutterHeld) shutterPress = Math.min(1, shutterPress + dt * 18);
+            else shutterPress = Math.max(0, shutterPress - dt * 4.6);
+            shutterMesh.position.z = shutterMesh.userData.baseZ - shutterPress * 0.045;
+          }
+          // Side rotary knob smooth turn
+          if (knobMesh) {
+            knobMesh.rotation.x += (knobRotTarget - knobMesh.rotation.x) * Math.min(1, dt * 10);
+          }
+
+          // Smooth damped camera transitions + gentle desk parallax
+          const desiredCam = camPosTarget.clone();
+          if (appState.mode === 'desk') {
+            desiredCam.x += mouseNDC.x * 0.36;
+            desiredCam.y += mouseNDC.y * 0.22;
+          }
+          camera.position.lerp(desiredCam, Math.min(1, dt * 4.5));
+          camLookCurrent.lerp(camLookTarget, Math.min(1, dt * 5.0));
+          camera.lookAt(camLookCurrent);
+
+          // EJECTING: card slides out of the slot, then the lines print one column at a time
+          if (appState.mode === 'ejecting' && activeCard) {
+            ejectTimer += dt;
+            const slideP = Math.min(1, ejectTimer / EJECT_SLIDE);
+            const easedSlide = 1 - Math.pow(1 - slideP, 3);
+
+            cameraRig.updateMatrixWorld(true);
+            const slotWorld = new THREE.Vector3();
+            ejectAnchor.getWorldPosition(slotWorld);
+            const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(cameraRig.quaternion);
+            activeCard.group.position.copy(slotWorld).addScaledVector(forward, easedSlide * 1.48);
+            activeCard.group.position.y += easedSlide * 0.05;
+
+            const printP = Math.max(0, Math.min(1, (ejectTimer - PRINT_START) / PRINT_DUR));
+            if (printP > 0 && !printStarted) {
+              printStarted = true;
+              audio.startPrint();
+            }
+            activeCard.applyDevelopProgress(printP);
+            if (printP > 0 && printP < 1) {
+              audio.setPrintColumn(Math.floor(printP * activeCard.printTotal), printP);
+            }
+            if (printP >= 1 && !printFinished) {
+              printFinished = true;
+              audio.stopPrint();
+              audio.playDone();
+            }
+
+            if (ejectTimer >= EJECT_END) {
+              enterInspectMode(activeCard);
+            }
+          }
+
+          // INSPECT: smooth floating center stage with rotational inertia
+          if (appState.mode === 'inspect' && activeCard) {
+            if (!isDraggingInspect) {
+              inspectRotTarget.y += inspectVel.y;
+              inspectRotTarget.x = Math.max(-1.25, Math.min(1.25, inspectRotTarget.x + inspectVel.x));
+              inspectVel.x *= 0.91;
+              inspectVel.y *= 0.91;
+            }
+            const isNarrow = window.innerWidth < 768;
+            const inspectPos = new THREE.Vector3(isNarrow ? 0 : -0.38, 2.0 + Math.sin(elapsed * 1.7) * 0.024, 1.85);
+            activeCard.group.position.lerp(inspectPos, Math.min(1, dt * 6.5));
+            activeCard.group.scale.lerp(new THREE.Vector3(1.12, 1.12, 1.12), Math.min(1, dt * 6.5));
+
+            const targetQuat = new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(inspectRotTarget.x, inspectRotTarget.y, 0, 'YXZ')
+            );
+            activeCard.group.quaternion.slerp(targetQuat, Math.min(1, dt * 10));
+          }
+
+          // RACK: parabolic arc return + smooth record-flip hover lift
+          for (let i = 0; i < rackCards.length; i++) {
+            const card = rackCards[i];
+            if (!card.rackPos) continue;
+            if (card === activeCard) continue;
+
+            if (card.arcAnim) {
+              card.arcAnim.t += dt / card.arcAnim.duration;
+              const t = Math.min(1, card.arcAnim.t);
+              const ease = 1 - Math.pow(1 - t, 3);
+              card.group.position.lerpVectors(card.arcAnim.startPos, card.rackPos, ease);
+              card.group.position.y += Math.sin(t * Math.PI) * 1.35;
+              card.group.quaternion.copy(card.arcAnim.startQuat).slerp(card.rackQuat, ease);
+              card.group.scale.lerpVectors(card.arcAnim.startScale, new THREE.Vector3(1, 1, 1), ease);
+              if (t >= 1) {
+                card.arcAnim = null;
+                audio.playWoodTap();
+              }
+              continue;
+            }
+
+            const isHover = appState.mode === 'desk' && hoveredRackCard === card;
+            const pos = card.rackPos.clone();
+            const quat = card.rackQuat.clone();
+            if (isHover) {
+              pos.y += 0.26;
+              pos.z += 0.14;
+              quat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0, 0)));
+            }
+            card.group.position.lerp(pos, Math.min(1, dt * 8.5));
+            card.group.quaternion.slerp(quat, Math.min(1, dt * 8.5));
+            card.group.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 8.5));
+          }
+
+          renderer.render(scene, camera);
+        }
+
+        linearizeColors(scene);
+        updateModeUI();
+        animate();
+      }
+
+      /* =========================================================================
+         7. BOOTSTRAP WITH FALLBACK THREE.JS CDN LOADER
+         ========================================================================= */
+      document.addEventListener('DOMContentLoaded', function () {
+        bindUIEvents();
+        updateModeUI();
+
+        if (typeof THREE !== 'undefined') {
+          initThreeStudio();
+        } else {
+          const fallback = document.createElement('script');
+          fallback.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+          fallback.onload = function () { initThreeStudio(); };
+          fallback.onerror = function () { showToast('未能加载 Three.js，请检查网络后刷新'); };
+          document.head.appendChild(fallback);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
